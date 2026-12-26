@@ -11,6 +11,36 @@ use std::{
     time::{Duration, Instant},
 };
 
+// Start just past the triggering record. An answer can be in this same read batch.
+fn codex_event(
+    source: notify_sources::Event,
+    path: &Path,
+    record: &notify_parser::Record,
+) -> Event {
+    let mut event = core_event(source);
+    if let notify_types::EventKind::UserInputRequired(input) = &mut event.kind {
+        let payload = &record.value["payload"];
+        let field = |names: &[&str]| {
+            names
+                .iter()
+                .filter_map(|name| payload[*name].as_str())
+                .map(str::trim)
+                .find(|s| !s.is_empty())
+        };
+        let name =
+            field(&["name", "function_name"]).or_else(|| payload["function"]["name"].as_str());
+        input.confirmation = Some(notify_types::ConfirmationWatch {
+            path: path.to_owned(),
+            offset: record.end_offset,
+            call_id: field(&["call_id", "id", "tool_call_id", "function_call_id"])
+                .map(str::to_owned),
+            asynchronous: name == Some("request_user_input_async"),
+            turn_id: event.turn_id.clone(),
+        });
+    }
+    event
+}
+
 const SEED_BYTES: u64 = 256 * 1024;
 const SNAPSHOT_LIMIT: u64 = 32 * 1024 * 1024;
 const MAX_SESSIONS: usize = 1024;
@@ -396,7 +426,7 @@ impl Followers {
                     sessions
                         .codex_record(&state.session, &record.value, now, historical)
                         .into_iter()
-                        .map(core_event),
+                        .map(|source| codex_event(source, path, &record)),
                 );
             } else {
                 sessions.claude_record(&state.session, &record.value, now, record.historical);

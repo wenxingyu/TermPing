@@ -882,6 +882,8 @@ dependencies = [
  "lettre",
  "notify-config",
  "notify-core",
+ "notify-ipc",
+ "notify-parser",
  "notify-state",
  "notify-summary",
  "notify-types 0.1.0",

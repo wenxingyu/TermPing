@@ -324,3 +324,34 @@ fn typed_channel_views_preserve_coercion_and_defaults() {
     assert_eq!(summary.prompt.as_deref(), Some("prompt"));
     assert_eq!(summary.delivery_budget_ms, 2500);
 }
+
+#[test]
+fn desktop_expiration_is_opt_in_bounded_and_independent_by_kind() {
+    let root = tempfile::tempdir().unwrap();
+    let env = Environment::default();
+    let paths = paths(root.path(), &env, false);
+    let read = |settings: Settings| {
+        let d = settings.desktop();
+        [d.complete_seconds, d.confirm_seconds, d.error_seconds]
+    };
+    assert_eq!(read(Settings::load(&paths, &env)), [0; 3]);
+    for (value, expected) in [
+        (
+            json!({"complete": 10, "confirm": 7, "error":3600}),
+            [10, 7, 3600],
+        ),
+        (json!({"complete": 15}), [15, 7, 3600]),
+        (
+            json!({"complete": -1, "confirm": 1.5, "error":3601}),
+            [0; 3],
+        ),
+    ] {
+        let patch = json!({"channels":{"desktop":{"autoDismissSeconds":value}}});
+        let revision = Settings::snapshot(&paths, &env).unwrap().revision;
+        assert!(matches!(
+            Settings::edit(&paths, &env, &revision, patch).unwrap(),
+            notify_config::Edit::Saved(_)
+        ));
+        assert_eq!(read(Settings::load(&paths, &env)), expected);
+    }
+}

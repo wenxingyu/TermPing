@@ -100,6 +100,9 @@ impl SourceAdapter for Codex {
             }))
         })?;
         let mut event = hook_completion(ID, value, now, output);
+        if event.task.is_none() {
+            event.user_text = info.user;
+        }
         event.turn_id = optional(turn);
         event.duration_ms = timing.as_ref().and_then(|v| {
             v["stoppedAt"]
@@ -205,6 +208,8 @@ struct Transcript {
     completed: Option<u64>,
     cwd: Option<PathBuf>,
     output: String,
+    active: bool,
+    user: String,
 }
 
 impl Transcript {
@@ -215,10 +220,24 @@ impl Transcript {
             self.child = subagent(payload);
             self.cwd = path_at(payload, &["cwd"]);
         }
+        let id = turn_id(payload);
+        if record["type"] == "turn_context" && !id.is_empty() {
+            self.active = id == active_turn;
+        }
+        if (id == active_turn || id.is_empty() && self.active)
+            && (payload["type"] == "user_message"
+                || (self.user.is_empty()
+                    && payload["type"] == "message"
+                    && payload["role"] == "user"))
+        {
+            self.user = completion_text(payload);
+        }
         if record["type"] != "event_msg" {
             return;
         }
-        let id = turn_id(payload);
+        if payload["type"] == "task_started" && !id.is_empty() {
+            self.active = id == active_turn;
+        }
         match payload["type"].as_str() {
             Some("thread_goal_updated") if id.is_empty() || id == active_turn => {
                 self.goal = goal_status(payload).to_owned()

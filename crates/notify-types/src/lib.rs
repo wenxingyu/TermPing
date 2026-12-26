@@ -87,6 +87,8 @@ pub struct Task {
     pub duration_ms: Option<u64>,
     pub dedupe_key: Option<String>,
     pub skip_summary: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirmation: Option<ConfirmationWatch>,
     #[serde(flatten)]
     pub extensions: BTreeMap<String, Value>,
 }
@@ -99,6 +101,18 @@ pub struct Input {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub user_text: String,
     pub dedupe_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub confirmation: Option<ConfirmationWatch>,
+}
+
+/// Local transcript position immediately after a request. Never rendered in a message.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConfirmationWatch {
+    pub path: PathBuf,
+    pub offset: u64,
+    pub call_id: Option<String>,
+    pub asynchronous: bool,
+    pub turn_id: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

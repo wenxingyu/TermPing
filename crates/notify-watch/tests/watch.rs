@@ -514,14 +514,28 @@ fn codex_async_ack_remains_pending_across_sync_answers_and_releases_on_source_re
         );
         let pending = engine.update(delta(&[&path]), 1100);
         assert!(output(&pending.events).is_empty());
-        assert_eq!(
-            pending
-                .events
-                .iter()
-                .filter(|event| matches!(event.kind, EventKind::UserInputRequired(_)))
-                .count(),
-            2
-        );
+        let requests: Vec<_> = pending
+            .events
+            .iter()
+            .filter_map(|event| match &event.kind {
+                EventKind::UserInputRequired(input) => input.confirmation.as_ref(),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(requests.len(), 2);
+        let bytes = std::fs::read(&path).unwrap();
+        for (request, id, asynchronous) in
+            [(requests[0], "async", true), (requests[1], "sync", false)]
+        {
+            assert_eq!(request.path, path);
+            assert_eq!(request.call_id.as_deref(), Some(id));
+            assert_eq!(request.asynchronous, asynchronous);
+            let tail = &bytes[request.offset as usize..];
+            let next: serde_json::Value =
+                serde_json::from_slice(tail.split(|b| *b == b'\n').next().unwrap()).unwrap();
+            assert_eq!(next["payload"]["call_id"], id);
+            assert_eq!(next["payload"]["type"], "function_call_output");
+        }
         rows(
             &path,
             &[

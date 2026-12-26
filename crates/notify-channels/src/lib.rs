@@ -353,11 +353,19 @@ fn deliver_now(request: &DeliveryRequest) -> io::Result<Delivery> {
         } else {
             let rendered = Rendered::new(note, None);
             let budget = settings.summary().delivery_budget_ms;
+            // Codex Stop hooks only extract the prompt for local card titles.
+            // Keep their existing summary payload free of transcript prompts.
+            let summary_prompt =
+                if note.source == "codex" && note.origin == notify_types::Origin::Hook {
+                    ""
+                } else {
+                    &note.task.user_text
+                };
             let prepared = notify_summary::enqueue(
                 settings,
                 env,
                 &note.task.title,
-                &note.task.user_text,
+                summary_prompt,
                 &note.task.output,
                 &rendered.meta,
             );

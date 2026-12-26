@@ -98,6 +98,7 @@ impl Session {
                             user_text: input.user_text.clone(),
                             skip_summary: true,
                             dedupe_key: input.dedupe_key.clone(),
+                            confirmation: input.confirmation.clone(),
                             ..Task::default()
                         },
                     ));
@@ -342,6 +343,7 @@ mod tests {
                 prompt: "继续？".into(),
                 user_text: "修复登录".into(),
                 dedupe_key: None,
+                confirmation: None,
             }),
         );
         let confirm = session.apply(&question).unwrap();

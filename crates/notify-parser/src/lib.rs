@@ -43,6 +43,7 @@ impl FileId {
 pub struct Record {
     pub value: Value,
     pub historical: bool,
+    pub end_offset: u64,
 }
 
 #[derive(Default)]
@@ -101,17 +102,21 @@ impl LineCursor {
     pub fn jsonl(&mut self, file: &mut File) -> io::Result<Batch> {
         let mut batch = Batch::default();
         let mut lines = Vec::new();
-        let meta = self.read(file, |line, historical| {
-            lines.push((line.to_vec(), historical))
+        let meta = self.read_offsets(file, |line, historical, end| {
+            lines.push((line.to_vec(), historical, end))
         })?;
         let start = Instant::now();
-        for (line, historical) in lines {
+        for (line, historical, end_offset) in lines {
             let line = line.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&line);
             if line.iter().all(u8::is_ascii_whitespace) {
                 continue;
             }
             match serde_json::from_slice(line) {
-                Ok(value) => batch.records.push(Record { value, historical }),
+                Ok(value) => batch.records.push(Record {
+                    value,
+                    historical,
+                    end_offset,
+                }),
                 Err(_) => batch.invalid += 1,
             }
         }
@@ -127,6 +132,14 @@ impl LineCursor {
         &mut self,
         file: &mut File,
         mut receive: impl FnMut(&[u8], bool),
+    ) -> io::Result<LineBatch> {
+        self.read_offsets(file, |line, historical, _| receive(line, historical))
+    }
+
+    fn read_offsets(
+        &mut self,
+        file: &mut File,
+        mut receive: impl FnMut(&[u8], bool, u64),
     ) -> io::Result<LineBatch> {
         let start = Instant::now();
         let id = FileId::read(file)?;
@@ -166,6 +179,7 @@ impl LineCursor {
                     receive(
                         line.strip_suffix(b"\r").unwrap_or(line),
                         consumed <= self.seed_end,
+                        consumed,
                     );
                 }
                 self.partial.clear();

@@ -67,6 +67,7 @@ export interface AppConfig {
     desktop: {
       enabled: boolean;
       balloonMs: number;
+      autoDismissSeconds?: Partial<Record<'complete' | 'confirm' | 'error', number>>;
     };
     email: {
       enabled: boolean;

@@ -23,6 +23,7 @@ pub fn core_event(source: notify_sources::Event) -> Event {
             prompt: task.output,
             user_text: task.user_text,
             dedupe_key: task.dedupe_key,
+            confirmation: source.confirmation,
         }),
         SourceKind::InputAcknowledged => {
             EventKind::SessionUpdated(SessionUpdate::InputAcknowledged {

@@ -1,6 +1,7 @@
 use super::{wide, DesktopCard};
+use notify_types::{ConfirmationWatch, NotificationKind};
 use serde::{Deserialize, Serialize};
-use std::{cell::Cell, io, io::Write, process::ExitCode, ptr::null_mut};
+use std::{cell::Cell, io, process::ExitCode, ptr::null_mut};
 use windows_sys::{
     core::w,
     Win32::{
@@ -20,13 +21,16 @@ use windows_sys::{
     },
 };
 
+mod host;
+mod resolution;
+pub(super) use host::forward;
 pub(super) const MODE: &str = "--internal-desktop-popup";
 pub(super) const PROTOCOL: u8 = 1;
 const CLASS: *const u16 = w!("AI CLI Notify Desktop Card");
 const CLOSE: u16 = 100;
 const ACTION: u16 = 101;
 const LINE: u32 = DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS;
-const WRAP: u32 = DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS;
+const WRAP: u32 = DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS | DT_EXTERNALLEADING;
 
 #[derive(Deserialize, Serialize)]
 pub(super) struct Notice<C> {
@@ -35,9 +39,23 @@ pub(super) struct Notice<C> {
     pub claude: bool,
     pub dark: bool,
     pub target: Option<Workspace>,
+    #[serde(default = "default_kind")]
+    pub kind: NotificationKind,
+    #[serde(default)]
+    pub seconds: u64,
+    #[serde(default)]
+    pub confirmation: Option<ConfirmationWatch>,
+    #[serde(default)]
+    pub session: Option<String>,
+    #[serde(default)]
+    pub timestamp: u64,
 }
 
-#[derive(Deserialize, Serialize)]
+fn default_kind() -> NotificationKind {
+    NotificationKind::Complete
+}
+
+#[derive(Clone, Deserialize, Serialize)]
 pub(super) struct Workspace {
     pub handle: isize,
     pub pid: u32,
@@ -69,14 +87,16 @@ pub fn run_windows_popup() -> Option<ExitCode> {
     }
     let parsed: Result<Notice<DesktopCard>, _> = serde_json::from_reader(io::stdin().lock());
     Some(match parsed {
-        Ok(notice) if notice.protocol == PROTOCOL && unsafe { show(&notice) }.is_ok() => {
-            ExitCode::SUCCESS
-        }
+        Ok(notice) if notice.protocol == PROTOCOL => match host::run(notice) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(_) => ExitCode::FAILURE,
+        },
         _ => ExitCode::FAILURE,
     })
 }
 
 struct Palette {
+    status: COLORREF,
     surface: COLORREF,
     border: COLORREF,
     text: COLORREF,
@@ -87,7 +107,7 @@ struct Palette {
 }
 
 impl Palette {
-    unsafe fn new(dark: bool) -> Self {
+    unsafe fn new(dark: bool, kind: NotificationKind) -> Self {
         let mut contrast = HIGHCONTRASTW {
             cbSize: size_of::<HIGHCONTRASTW>() as u32,
             ..Default::default()
@@ -101,6 +121,7 @@ impl Palette {
             && contrast.dwFlags & HCF_HIGHCONTRASTON != 0
         {
             return Self {
+                status: GetSysColor(COLOR_HIGHLIGHT),
                 surface: GetSysColor(COLOR_WINDOW),
                 border: GetSysColor(COLOR_WINDOWTEXT),
                 text: GetSysColor(COLOR_WINDOWTEXT),
@@ -121,7 +142,16 @@ impl Palette {
         };
         let [surface, border, text, muted, tile, action, on_action] =
             colors.map(|rgb: u32| rgb.swap_bytes() >> 8);
+        let status: u32 = match (dark, kind) {
+            (false, NotificationKind::Complete) => 0x168052,
+            (false, NotificationKind::Confirm) => 0xc25b08,
+            (false, NotificationKind::Error) => 0xc12d39,
+            (true, NotificationKind::Complete) => 0x62dba3,
+            (true, NotificationKind::Confirm) => 0xffb252,
+            (true, NotificationKind::Error) => 0xff858b,
+        };
         Self {
+            status: status.swap_bytes() >> 8,
             surface,
             border,
             text,
@@ -136,7 +166,7 @@ impl Palette {
 struct Font(HFONT);
 
 impl Font {
-    unsafe fn new(px: i32, weight: u32) -> Self {
+    unsafe fn new(px: i32, weight: u32, english: bool) -> Self {
         Self(CreateFontW(
             -px,
             0,
@@ -151,7 +181,11 @@ impl Font {
             0,
             CLEARTYPE_QUALITY as u32,
             0,
-            w!("Segoe UI"),
+            if english {
+                w!("Segoe UI")
+            } else {
+                w!("Microsoft YaHei UI")
+            },
         ))
     }
 }
@@ -252,7 +286,7 @@ impl Text {
             self.value.as_ptr(),
             self.value.len() as i32,
             &mut bounds,
-            self.flags | DT_CALCRECT,
+            (self.flags & !DT_END_ELLIPSIS) | DT_CALCRECT,
         );
         SelectObject(dc, old);
         bounds.right - bounds.left
@@ -268,9 +302,10 @@ fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
     }
 }
 
-struct CardWindow<'a> {
+struct CardWindow {
     title: Vec<u16>,
-    target: Option<&'a Workspace>,
+    target: Option<Workspace>,
+    closed: Cell<bool>,
     action: &'static str,
     close: &'static str,
     dpi: i32,
@@ -287,16 +322,16 @@ struct CardWindow<'a> {
     _fonts: [Font; 4],
 }
 
-impl<'a> CardWindow<'a> {
-    unsafe fn new(notice: &'a Notice<DesktopCard>, area: RECT, dpi: i32) -> io::Result<Self> {
+impl CardWindow {
+    unsafe fn new(notice: &Notice<DesktopCard>, area: RECT, dpi: i32) -> io::Result<Self> {
         let px = |dip| scale(dip, dpi);
         let card = &notice.card;
-        let palette = Palette::new(notice.dark);
+        let palette = Palette::new(notice.dark, notice.kind);
         let [heading, body, small, button] = [
-            Font::new(px(15), FW_SEMIBOLD),
-            Font::new(px(14), FW_NORMAL),
-            Font::new(px(12), FW_NORMAL),
-            Font::new(px(12), FW_SEMIBOLD),
+            Font::new(px(15), FW_SEMIBOLD, card.english),
+            Font::new(px(14), FW_NORMAL, card.english),
+            Font::new(px(12), FW_NORMAL, card.english),
+            Font::new(px(12), FW_SEMIBOLD, card.english),
         ];
         if [heading.0, body.0, small.0, button.0]
             .iter()
@@ -340,7 +375,7 @@ impl<'a> CardWindow<'a> {
         if dc.is_null() {
             return Err(io::Error::last_os_error());
         }
-        let mut bottom = px(54);
+        let mut bottom = px(56);
         for (value, is_task, color, font) in [
             (&card.result, false, palette.text, &body),
             (&card.prompt, true, palette.muted, &small),
@@ -349,7 +384,7 @@ impl<'a> CardWindow<'a> {
                 continue;
             }
             let top = bottom + px(10);
-            let max_height = (available_height - top - px(62)).clamp(0, px(84));
+            let max_height = (available_height - top - px(62)).clamp(0, px(104));
             if max_height < px(18) {
                 break;
             }
@@ -367,17 +402,32 @@ impl<'a> CardWindow<'a> {
             } else {
                 pad
             };
-            let mut section = Text::new(
-                value,
-                rect(left, top, right, top + max_height),
-                color,
-                WRAP,
-                font,
-            );
-            let height = section.draw(dc, DT_CALCRECT).clamp(px(18), max_height);
-            bottom = top + height;
-            section.bounds.bottom = bottom;
-            text.push(section);
+            // Lay out each paragraph independently. DrawText otherwise merges
+            // the remaining newlines into the last visible row when clipped.
+            let limit = top + max_height;
+            let gap = px(4);
+            let line_height = Text::new("Ag", rect(left, top, right, limit), color, WRAP, font)
+                .draw(dc, DT_CALCRECT)
+                .max(1);
+            let mut start = top;
+            let mut lines = value.lines().peekable();
+            while let Some(line) = lines.next() {
+                let mut section =
+                    Text::new(line, rect(left, start, right, limit), color, WRAP, font);
+                let available = limit - start;
+                let height = section.draw(dc, DT_CALCRECT).max(line_height);
+                let last = height + gap + line_height > available;
+                if last && lines.peek().is_some() && height <= available {
+                    section.value.push('…' as u16);
+                }
+                bottom = start + height.min(available);
+                section.bounds.bottom = bottom;
+                text.push(section);
+                if last {
+                    break;
+                }
+                start = bottom + gap;
+            }
         }
 
         let action = match (notice.target.is_some(), card.english) {
@@ -420,7 +470,8 @@ impl<'a> CardWindow<'a> {
         let icon_size = px(if notice.claude { 24 } else { 28 });
         Ok(Self {
             title: wide(&card.title()),
-            target: notice.target.as_ref(),
+            target: notice.target.clone(),
+            closed: Cell::new(false),
             action,
             close,
             dpi,
@@ -474,6 +525,21 @@ impl<'a> CardWindow<'a> {
             for text in &self.text {
                 text.draw(dc, 0);
             }
+            // Keep the status marker visible even when the context is ellipsized.
+            rounded(
+                dc,
+                rect(px(46), px(42), px(60), px(56)),
+                px(14),
+                self.palette.surface,
+                None,
+            );
+            rounded(
+                dc,
+                rect(px(48), px(44), px(58), px(54)),
+                px(10),
+                self.palette.status,
+                None,
+            );
             rounded(
                 dc,
                 rect(pad, self.divider, self.bounds.right - pad, self.divider + 1),
@@ -553,14 +619,8 @@ unsafe fn rounded(dc: HDC, bounds: RECT, diameter: i32, color: COLORREF, border:
     DeleteObject(brush);
 }
 
-unsafe fn show(notice: &Notice<DesktopCard>) -> io::Result<()> {
+unsafe fn register() -> io::Result<()> {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    let mut area = RECT::default();
-    if SystemParametersInfoW(SPI_GETWORKAREA, 0, (&mut area as *mut RECT).cast(), 0) == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let dpi = GetDpiForSystem() as i32;
-    let card = CardWindow::new(notice, area, dpi.max(96))?;
     let instance = GetModuleHandleW(std::ptr::null());
     let class = WNDCLASSW {
         lpfnWndProc: Some(window_proc),
@@ -572,21 +632,25 @@ unsafe fn show(notice: &Notice<DesktopCard>) -> io::Result<()> {
     if RegisterClassW(&class) == 0 {
         return Err(io::Error::last_os_error());
     }
-    let margin = scale(12, card.dpi);
+    Ok(())
+}
+
+unsafe fn show(card: &CardWindow, x: i32, y: i32) -> io::Result<HWND> {
+    let instance = GetModuleHandleW(std::ptr::null());
     // The window borrows this state until destruction on this thread.
     let hwnd = CreateWindowExW(
         WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_CONTROLPARENT,
         CLASS,
         card.title.as_ptr(),
         WS_POPUP | WS_CLIPCHILDREN,
-        area.right - card.bounds.right - margin,
-        area.bottom - card.bounds.bottom - margin,
+        x,
+        y,
         card.bounds.right,
         card.bounds.bottom,
         null_mut(),
         null_mut(),
         instance,
-        (&card as *const CardWindow<'_>).cast(),
+        (card as *const CardWindow).cast(),
     );
     if hwnd.is_null() {
         return Err(io::Error::last_os_error());
@@ -630,36 +694,16 @@ unsafe fn show(notice: &Notice<DesktopCard>) -> io::Result<()> {
     }
     ShowWindow(hwnd, SW_SHOWNOACTIVATE);
     UpdateWindow(hwnd);
-    let ready = if card.painted.get() && IsWindowVisible(hwnd) != 0 {
-        let mut output = io::stdout().lock();
-        output.write_all(b"1").and_then(|()| output.flush())
-    } else {
-        Err(io::Error::other("could not paint notification"))
-    };
-    if ready.is_err() {
+    #[cfg(test)]
+    if !card.painted.get() {
+        // Off-screen test windows have no invalidated region on some desktops.
+        SendMessageW(hwnd, WM_PAINT, 0, 0);
+    }
+    if !card.painted.get() || IsWindowVisible(hwnd) == 0 {
         DestroyWindow(hwnd);
+        return Err(io::Error::other("could not paint notification"));
     }
-    ready?;
-
-    let mut message = MSG::default();
-    loop {
-        match GetMessageW(&mut message, null_mut(), 0, 0) {
-            0 => return Ok(()),
-            -1 => {
-                let error = io::Error::last_os_error();
-                DestroyWindow(hwnd);
-                return Err(error);
-            }
-            _ if message.message == WM_KEYDOWN && message.wParam == VK_ESCAPE as usize => {
-                DestroyWindow(hwnd);
-            }
-            _ if IsDialogMessageW(hwnd, &message) == 0 => {
-                TranslateMessage(&message);
-                DispatchMessageW(&message);
-            }
-            _ => (),
-        }
-    }
+    Ok(hwnd)
 }
 
 unsafe extern "system" fn window_proc(
@@ -672,7 +716,7 @@ unsafe extern "system" fn window_proc(
         let creation = &*(lparam as *const CREATESTRUCTW);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, creation.lpCreateParams as isize);
     }
-    let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const CardWindow<'_>;
+    let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const CardWindow;
     if let Some(card) = state.as_ref() {
         match message {
             WM_PAINT => {
@@ -683,9 +727,16 @@ unsafe extern "system" fn window_proc(
                 card.paint_button(&*(lparam as *const DRAWITEMSTRUCT));
                 return 1;
             }
+            WM_LBUTTONUP if card.target.is_some() => {
+                if let Some(target) = &card.target {
+                    target.activate();
+                }
+                DestroyWindow(hwnd);
+                return 0;
+            }
             WM_COMMAND if wparam >> 16 == BN_CLICKED as usize => match wparam as u16 {
                 ACTION => {
-                    if let Some(target) = card.target {
+                    if let Some(target) = &card.target {
                         target.activate();
                     }
                     DestroyWindow(hwnd);
@@ -697,11 +748,8 @@ unsafe extern "system" fn window_proc(
                 }
                 _ => (),
             },
-            WM_DESTROY => {
-                PostQuitMessage(0);
-                return 0;
-            }
             WM_NCDESTROY => {
+                card.closed.set(true);
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
             }
             _ => (),

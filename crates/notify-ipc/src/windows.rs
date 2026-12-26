@@ -163,6 +163,13 @@ pub struct Listener {
 }
 
 impl Listener {
+    /// After a nonblocking accept, wait on the pending connection alongside a
+    /// native UI message queue. A fresh pipe must be polled again before waiting.
+    pub fn pending_event(&self) -> Option<std::os::windows::io::BorrowedHandle<'_>> {
+        use std::os::windows::io::AsHandle;
+        self.connecting.as_ref().map(|_| self.event.as_handle())
+    }
+
     pub fn bind(path: &Path) -> io::Result<Self> {
         validate(path)?;
         let mut listener = Self {

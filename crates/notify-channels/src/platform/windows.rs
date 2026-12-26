@@ -4,6 +4,7 @@ pub use popup::run_windows_popup;
 
 use super::{DesktopCard, Problem};
 use notify_config::{Environment, Settings};
+use notify_types::{Notification, NotificationKind};
 use std::{
     io::{self, Read, Write},
     os::windows::{
@@ -69,7 +70,8 @@ fn popup_host_from(current: &Path) -> PathBuf {
 
 pub(super) fn persistent_popup(
     card: &DesktopCard,
-    source: &str,
+    note: &Notification,
+    settings: &Settings,
     dark: bool,
     focus: Option<FocusRequest>,
 ) -> Result<(), Problem> {
@@ -83,14 +85,30 @@ pub(super) fn persistent_popup(
             maximize: focus.maximize,
         })
     });
-    let payload = serde_json::to_vec(&popup::Notice {
+    let desktop = settings.desktop();
+    let seconds = match note.kind {
+        NotificationKind::Complete => desktop.complete_seconds,
+        NotificationKind::Confirm => desktop.confirm_seconds,
+        NotificationKind::Error => desktop.error_seconds,
+    };
+    let notice = popup::Notice {
         protocol: popup::PROTOCOL,
         card,
-        claude: source == "claude",
+        claude: note.source == "claude",
+        kind: note.kind,
+        seconds,
+        confirmation: note.task.confirmation.clone(),
+        session: (!note.session_id.is_empty()
+            && matches!(note.source.as_str(), "claude" | "codex"))
+        .then(|| format!("{}:{}", note.source, note.session_id)),
+        timestamp: note.timestamp,
         dark,
         target,
-    })
-    .map_err(|_| Problem::Failed)?;
+    };
+    if let Some(result) = popup::forward(&notice) {
+        return result.map_err(|_| Problem::Failed);
+    }
+    let payload = serde_json::to_vec(&notice).map_err(|_| Problem::Failed)?;
     let (child_input, mut input) = io::pipe().map_err(|_| Problem::Unavailable)?;
     let (mut ready, child_output) = io::pipe().map_err(|_| Problem::Unavailable)?;
     let stderr = std::fs::OpenOptions::new()

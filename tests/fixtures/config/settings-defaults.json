@@ -69,7 +69,12 @@
     },
     "desktop": {
       "enabled": true,
-      "balloonMs": 3000
+      "balloonMs": 3000,
+      "autoDismissSeconds": {
+        "complete": 0,
+        "confirm": 0,
+        "error": 0
+      }
     },
     "email": {
       "enabled": false,

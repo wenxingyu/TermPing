@@ -1174,6 +1174,10 @@ fn claude_notification_hook_maps_user_input_prompts_to_needs_input() {
         .unwrap()
         .unwrap();
     assert_eq!(event.kind, EventKind::NeedsInput);
+    let watch = event.confirmation.as_ref().unwrap();
+    assert_eq!(watch.path, transcript);
+    assert_eq!(watch.offset, fs::metadata(&transcript).unwrap().len());
+    assert_eq!(watch.call_id.as_deref(), Some("tool-1"));
     assert_eq!(event.session_id.as_deref(), Some("claude-confirm"));
     assert_eq!(event.user_text, "修复登录超时");
     assert_eq!(event.session_title, "登录超时排查");
@@ -1216,4 +1220,41 @@ fn claude_notification_hook_maps_user_input_prompts_to_needs_input() {
         .normalize_event(normalize(sdk), &ctx)
         .unwrap()
         .is_none());
+}
+
+#[test]
+fn codex_stop_uses_only_the_current_turn_prompt_for_desktop_titles() {
+    let root = tempfile::tempdir().unwrap();
+    let ctx = context(root.path(), Platform::current());
+    let transcript = root.path().join("codex.jsonl");
+    let records = [
+        json!({"type":"turn_context","payload":{"turn_id":"old"}}),
+        json!({"type":"event_msg","payload":{"type":"user_message","message":"old prompt"}}),
+        json!({"type":"event_msg","payload":{"type":"task_started","turn_id":"new"}}),
+        json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"检查打包"}]}}),
+        json!({"type":"turn_context","payload":{"turn_id":"next"}}),
+        json!({"type":"event_msg","payload":{"type":"user_message","message":"next prompt"}}),
+    ];
+    fs::write(
+        &transcript,
+        records
+            .iter()
+            .map(Value::to_string)
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
+    .unwrap();
+    let stop = |id| {
+        norm(
+            &ctx,
+            SourceId::Codex,
+            json!({"hook_event_name":"Stop","session_id":"s","turn_id":id,
+        "transcript_path":transcript,"last_assistant_message":"done"}),
+            2000,
+            None,
+        )
+        .unwrap()
+    };
+    assert_eq!(stop("new").user_text, "检查打包");
+    assert_eq!(stop("unknown").user_text, "");
 }

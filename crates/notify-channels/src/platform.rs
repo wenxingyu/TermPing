@@ -161,7 +161,7 @@ fn desktop(
             Some("light") => false,
             _ => windows::dark_theme(),
         };
-        windows::persistent_popup(&card, &note.source, dark, focus)
+        windows::persistent_popup(&card, note, settings, dark, focus)
     }
     #[cfg(not(windows))]
     {
@@ -416,7 +416,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn windows_card_preserves_content_for_cli_and_non_claude_events() {
+    fn windows_card_preserves_cli_content_and_shows_codex_status() {
         use notify_types::Task;
         let home = tempfile::tempdir().unwrap();
         let root = home.path();
@@ -456,17 +456,27 @@ mod tests {
         assert_eq!(card.duration, "10m 0s");
 
         note.origin = Origin::Watch;
+        note.task.user_text = "Check the installer".into();
+        note.session_title = "Check the installer".into();
+        note.task.output = "**First line**\n\n- Second line".into();
+        let card = DesktopCard::for_windows(&note, &settings);
+        assert_eq!(card.heading, "Check the installer");
+        assert_eq!(card.context, "Codex completed · project");
+        assert_eq!(card.result, "First line\nSecond line");
+        assert!(card.prompt.is_empty());
+        note.task.user_text.clear();
+        note.session_title.clear();
         note.kind = NotificationKind::Error;
         note.task.output = "**Something went wrong**".into();
         let card = DesktopCard::for_windows(&note, &settings);
-        assert_eq!(card.heading, "Task failed");
-        assert_eq!(card.context, "Codex · project");
+        assert_eq!(card.heading, "Codex failed");
+        assert_eq!(card.context, "project");
         assert_eq!(card.result, "Something went wrong");
 
         note.kind = NotificationKind::Confirm;
         note.task.output = "Apply the change?".into();
         let card = DesktopCard::for_windows(&note, &settings);
-        assert_eq!(card.heading, "Confirmation needed");
+        assert_eq!(card.heading, "Codex needs confirmation");
         assert_eq!(card.result, "Apply the change?");
     }
 
@@ -510,7 +520,10 @@ mod tests {
         };
         let card = DesktopCard::for_windows(&note, &settings);
         assert_eq!(card.heading, "优化提示信息");
-        assert_eq!(card.context, "Session 标题显示与提示信息 · Claude 已完成");
+        assert_eq!(
+            card.context,
+            "Claude 已完成 · ai-cli-notify · Session 标题显示与提示信息"
+        );
         assert_eq!(card.result, "已修复登录超时。");
         assert_eq!(card.prompt, "");
         assert_eq!(card.duration, "1m 0s");
@@ -518,36 +531,54 @@ mod tests {
         note.kind = NotificationKind::Error;
         note.task.title = "Claude 失败: boom".into();
         let card = DesktopCard::for_windows(&note, &settings);
-        assert_eq!(card.heading, "优化提示信息");
-        assert_eq!(card.context, "Session 标题显示与提示信息 · Claude 失败");
+        assert_eq!(card.heading, "Claude 失败");
+        assert_eq!(
+            card.context,
+            "ai-cli-notify · 优化提示信息 · Session 标题显示与提示信息"
+        );
 
         note.session_title = "优化提示信息".into();
         let card = DesktopCard::for_windows(&note, &settings);
-        assert_eq!(card.heading, "优化提示信息");
-        assert_eq!(card.context, "Claude 失败");
+        assert_eq!(card.heading, "Claude 失败");
+        assert_eq!(card.context, "ai-cli-notify · 优化提示信息");
 
         note.session_title.clear();
         let card = DesktopCard::for_windows(&note, &settings);
-        assert_eq!(card.heading, "优化提示信息");
-        assert_eq!(card.context, "Claude 失败");
+        assert_eq!(card.heading, "Claude 失败");
+        assert_eq!(card.context, "ai-cli-notify · 优化提示信息");
 
         note.task.user_text.clear();
         let card = DesktopCard::for_windows(&note, &settings);
         assert_eq!(card.heading, "Claude 失败");
-        assert_eq!(card.context, "");
+        assert_eq!(card.context, "ai-cli-notify");
 
         note.session_title = "Session 标题显示与提示信息".into();
         let card = DesktopCard::for_windows(&note, &settings);
-        assert_eq!(card.heading, "Session 标题显示与提示信息");
-        assert_eq!(card.context, "Claude 失败");
+        assert_eq!(card.heading, "Claude 失败");
+        assert_eq!(card.context, "ai-cli-notify · Session 标题显示与提示信息");
 
         note.kind = NotificationKind::Confirm;
         note.task.user_text = "优化提示信息".into();
         note.task.output = "Claude needs your permission to use Bash".into();
         let card = DesktopCard::for_windows(&note, &settings);
-        assert_eq!(card.heading, "优化提示信息");
-        assert_eq!(card.context, "Session 标题显示与提示信息 · Claude 需要确认");
-        assert_eq!(card.result, "Claude needs your permission to use Bash");
+        assert_eq!(card.heading, "Claude 需要确认");
+        assert_eq!(
+            card.context,
+            "ai-cli-notify · 优化提示信息 · Session 标题显示与提示信息"
+        );
+        assert_eq!(card.result, "请求使用 Bash，请回到工作区确认是否允许。");
         assert_eq!(card.prompt, "");
+
+        note.task.user_text = "超长标题".repeat(100);
+        note.task.output = "Claude needs your permission to run git status".into();
+        let card = DesktopCard::for_windows(&note, &settings);
+        assert_eq!(card.heading, "Claude 需要确认");
+        assert_eq!(card.result, note.task.output);
+        note.kind = NotificationKind::Complete;
+        note.task.output = "👋".repeat(200);
+        let card = DesktopCard::for_windows(&note, &settings);
+        assert!(card.heading.ends_with('…'));
+        assert!(card.context.starts_with("Claude 已完成 · "));
+        assert!(card.result.encode_utf16().count() <= 120);
     }
 }

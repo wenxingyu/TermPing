@@ -307,8 +307,29 @@ async function behavior(browser, url) {
   assert.equal(await page.locator('nav').evaluate((nav) => nav.contains(document.activeElement)), true);
   actions.push('keyboard focus in sidebar');
   await navigate(page, 'system');
+  const durations = page.getByRole('group', { name: 'Desktop notification duration' });
+  const windows = await page.evaluate(() => /Windows/i.test(navigator.userAgent));
+  if (windows) {
+    const controls = durations.locator('select');
+    await durations.waitFor();
+    assert.deepEqual(await controls.evaluateAll((items) => items.map((item) => item.value)), ['0', '0', '0']);
+    await controls.nth(0).selectOption('10');
+    await controls.nth(2).selectOption('30');
+    await page.waitForFunction(() => {
+      const seconds = window.__desktopFixture.snapshot().config.channels.desktop.autoDismissSeconds;
+      return seconds.complete === 10 && seconds.confirm === 0 && seconds.error === 30;
+    });
+    actions.push('independent Windows notification timers');
+  } else {
+    assert.equal(await durations.count(), 0);
+  }
   await page.locator('.sidebar-shell select').selectOption('zh-CN');
   await page.waitForFunction(() => window.__desktopFixture.snapshot().config.ui.language === 'zh-CN');
+  if (windows) {
+    const group = page.getByRole('group', { name: '桌面通知停留时间' });
+    await group.waitFor();
+    assert.equal(await group.locator('select').first().inputValue(), '10');
+  }
   await page.evaluate(() => {
     const next = window.__desktopFixture.patch({ ui: { language: 'en' }, sources: { claude: { minDurationMinutes: 5 } } });
     window.__desktopFixture.emit('desktop-config-changed', next.revision);

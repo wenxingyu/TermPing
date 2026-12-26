@@ -124,6 +124,9 @@ pub struct GotifySettings {
 pub struct DesktopSettings {
     pub balloon_ms: Option<f64>,
     pub app_user_model_id: Option<String>,
+    pub complete_seconds: u64,
+    pub confirm_seconds: u64,
+    pub error_seconds: u64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -356,7 +359,16 @@ impl Settings {
     }
     pub fn desktop(&self) -> DesktopSettings {
         let channel = &self.value["channels"]["desktop"];
+        let seconds = |kind: &str| {
+            channel["autoDismissSeconds"][kind]
+                .as_u64()
+                .filter(|n| *n <= 3600)
+                .unwrap_or_default()
+        };
         DesktopSettings {
+            complete_seconds: seconds("complete"),
+            confirm_seconds: seconds("confirm"),
+            error_seconds: seconds("error"),
             balloon_ms: number(&channel["balloonMs"]),
             app_user_model_id: string(&channel["appUserModelId"]).map(str::to_owned),
         }

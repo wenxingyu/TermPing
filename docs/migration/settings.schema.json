@@ -273,6 +273,14 @@
                 },
                 "balloonMs": {
                   "type": "number"
+                },
+                "autoDismissSeconds": {
+                  "type": "object",
+                  "properties": {
+                    "complete": { "type": "integer", "minimum": 0, "maximum": 3600, "default": 0 },
+                    "confirm": { "type": "integer", "minimum": 0, "maximum": 3600, "default": 0 },
+                    "error": { "type": "integer", "minimum": 0, "maximum": 3600, "default": 0 }
+                  }
                 }
               },
               "additionalProperties": true

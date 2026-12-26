@@ -150,6 +150,48 @@ export default function AdvancedPanel({
           </div>
         </div>
 
+        {/Windows/i.test(navigator.userAgent) && (
+          <fieldset className="surface-card-soft p-4 space-y-3">
+            <legend className="px-1 text-sm">{t('advanced.notificationLifetime')}</legend>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {(['complete', 'confirm', 'error'] as const).map((kind) => {
+                const duration = config.channels.desktop.autoDismissSeconds?.[kind] ?? 0;
+                const seconds = Number.isInteger(duration) && duration >= 0 && duration <= 3600 ? duration : 0;
+                const choices = Array.from(new Set([0, 5, 10, 15, 30, 60, seconds])).sort((a, b) => a - b);
+                return (
+                  <label key={kind} className="block space-y-2 text-sm">
+                    <span>{t('advanced.lifetime.' + kind)}</span>
+                    <select
+                      className="w-full px-2.5 py-2 rounded-xl border border-white/[0.16] bg-[rgba(6,10,24,0.55)] text-[var(--text)] text-sm"
+                      value={seconds}
+                      onChange={(event) => {
+                        const value = Number(event.target.value);
+                        onUpdate((c) => ({
+                          ...c,
+                          channels: {
+                            ...c.channels,
+                            desktop: {
+                              ...c.channels.desktop,
+                              autoDismissSeconds: { ...c.channels.desktop.autoDismissSeconds, [kind]: value },
+                            },
+                          },
+                        }));
+                      }}
+                    >
+                      {choices.map((n) => (
+                        <option key={n} value={n}>
+                          {n ? t('advanced.lifetime.seconds', { seconds: n }) : t('advanced.lifetime.keep')}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                );
+              })}
+            </div>
+            <p className="text-xs text-muted leading-relaxed">{t('advanced.lifetime.hint')}</p>
+          </fieldset>
+        )}
+
         {/* Auto focus on notify */}
         <div className="surface-card-soft p-4 space-y-3">
           <label className="flex items-start gap-3 cursor-pointer">

@@ -91,6 +91,8 @@ pub struct Event {
     pub dedupe_key: Option<String>,
     pub skip_summary: bool,
     pub delay_ms: u64,
+    #[serde(skip)]
+    pub confirmation: Option<notify_types::ConfirmationWatch>,
 }
 
 impl Event {
@@ -112,6 +114,7 @@ impl Event {
             dedupe_key: None,
             skip_summary: false,
             delay_ms: 0,
+            confirmation: None,
         }
     }
 }

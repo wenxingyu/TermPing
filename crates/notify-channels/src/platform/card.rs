@@ -138,7 +138,14 @@ pub(crate) struct DesktopCard {
 
 impl DesktopCard {
     fn new(note: &Notification, english: bool) -> Self {
-        let result = completion_preview(&plain_reply(&note.task.output), 120);
+        Self::with_result(
+            note,
+            english,
+            completion_preview(&plain_reply(&note.task.output), 120),
+        )
+    }
+
+    fn with_result(note: &Notification, english: bool, result: String) -> Self {
         let duration = note
             .task
             .duration_ms
@@ -167,25 +174,72 @@ impl DesktopCard {
 
     #[cfg(windows)]
     pub(crate) fn for_windows(note: &Notification, settings: &Settings) -> Self {
-        let mut card = Self::new(note, desktop_english(settings));
-        if note.source == "claude" {
-            if card.result.is_empty()
-                && matches!(
-                    note.kind,
-                    NotificationKind::Confirm | NotificationKind::Error
-                )
-            {
-                card.result = desktop_titles(settings, note).1;
-            }
-            return card;
-        }
+        let mut card = Self::with_result(
+            note,
+            desktop_english(settings),
+            windows_preview(&note.task.output),
+        );
         let source = super::super::source_name(&note.source);
         let project = note
             .cwd
             .as_deref()
             .filter(|_| note.origin != Origin::Cli)
             .and_then(Path::file_name)
-            .map(|name| completion_preview(&name.to_string_lossy(), 40));
+            .map(|name| completion_preview(&name.to_string_lossy(), 40))
+            .unwrap_or_default();
+        if matches!(note.source.as_str(), "claude" | "codex") && note.origin != Origin::Cli {
+            let task = completion_preview(&note.task.user_text, 40);
+            let session = completion_preview(&note.session_title, 40);
+            let name = completion_preview(&note.task.title, 40);
+            let status = match (note.kind, card.english) {
+                (NotificationKind::Complete, true) => format!("{source} completed"),
+                (NotificationKind::Complete, false) => format!("{source} 已完成"),
+                (NotificationKind::Confirm, true) => format!("{source} needs confirmation"),
+                (NotificationKind::Confirm, false) => format!("{source} 需要确认"),
+                (NotificationKind::Error, true) => format!("{source} failed"),
+                (NotificationKind::Error, false) => format!("{source} 失败"),
+            };
+            card.prompt.clear();
+            let mut context = Vec::new();
+            if note.kind == NotificationKind::Complete {
+                card.heading = [&task, &session, &name]
+                    .into_iter()
+                    .find(|s| {
+                        !s.is_empty()
+                            && !matches!(s.as_str(), "Claude 完成" | "Codex 完成" | "任务已完成")
+                    })
+                    .cloned()
+                    .unwrap_or_else(|| status.clone());
+                if card.heading != status {
+                    context.push(status);
+                }
+            } else {
+                card.heading = status;
+                if note.kind == NotificationKind::Confirm
+                    && note.source == "claude"
+                    && !card.english
+                {
+                    card.result = permission_preview(&card.result);
+                }
+                if card.result.is_empty() {
+                    card.result = match (note.kind, card.english) {
+                        (NotificationKind::Confirm, false) => "请回到工作区查看并处理请求。".into(),
+                        (NotificationKind::Confirm, true) => {
+                            "Review the request in your workspace.".into()
+                        }
+                        _ => desktop_titles(settings, note).1,
+                    };
+                }
+            }
+            for field in [project, task, session] {
+                if !field.is_empty() && field != card.heading && !context.contains(&field) {
+                    context.push(field);
+                }
+            }
+            card.context = context.join(" · ");
+            return card;
+        }
+        let project = (!project.is_empty()).then_some(project);
         card.context = match project {
             Some(project) => format!("{source} · {project}"),
             None => source.into(),
@@ -250,6 +304,38 @@ impl DesktopCard {
         .collect::<Vec<_>>()
         .join("\n")
     }
+}
+
+#[cfg(windows)]
+fn permission_preview(value: &str) -> String {
+    static PERMISSION: OnceLock<Regex> = OnceLock::new();
+    let pattern = PERMISSION.get_or_init(|| Regex::new(
+        r"(?i)^Claude(?: Code)? (?:needs|requests) (?:your )?permission to (?:use|run) ([a-z0-9_.:-]+?)[.!]?$"
+    ).unwrap());
+    if let Some(captures) = pattern.captures(value) {
+        return format!("请求使用 {}，请回到工作区确认是否允许。", &captures[1]);
+    }
+    match value {
+        "Claude needs your input" | "Claude is waiting for your input" => {
+            "Claude 正在等待你的回复。".into()
+        }
+        "Claude needs your permission" | "Claude needs your permission to proceed" => {
+            "请回到工作区查看 Claude 的权限请求。".into()
+        }
+        _ => value.to_owned(),
+    }
+}
+
+#[cfg(windows)]
+fn windows_preview(value: &str) -> String {
+    let plain = plain_reply(value);
+    let lines = plain
+        .lines()
+        .map(|line| completion_preview(line, 121))
+        .filter(|line| !line.is_empty())
+        .take(61)
+        .collect::<Vec<_>>();
+    super::super::truncate(&lines.join("\n"), 120, "…")
 }
 
 fn plain_reply(value: &str) -> std::borrow::Cow<'_, str> {

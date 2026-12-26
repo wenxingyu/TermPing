@@ -177,6 +177,7 @@ fn input_event(
     // Notification often contains only the tool name. Track unresolved calls in
     // this turn so identical permission messages for successive calls can pass.
     let mut pending = Vec::new();
+    let position = transcript.and_then(|path| Some((path, path.metadata().ok()?.len())));
     if let Some(records) = transcript.and_then(|path| jsonl_tail(path, 256 * 1024).ok()) {
         for record in records {
             if record["isSidechain"] == true || record["agent_id"].is_string() {
@@ -211,6 +212,15 @@ fn input_event(
     event.output = message.unwrap_or_default();
     event.user_text = turn.user.clone();
     event.skip_summary = true;
+    event.confirmation = position.map(|(path, offset)| notify_types::ConfirmationWatch {
+        path: path.to_owned(),
+        offset,
+        call_id: optional(str_at(value, &["tool_use_id", "toolUseId"]))
+            .or_else(|| pending.last().cloned())
+            .or_else(|| optional(str_at(value, &["request_id", "requestId"]))),
+        asynchronous: false,
+        turn_id: None,
+    });
     let request = optional(str_at(
         value,
         &["request_id", "requestId", "tool_use_id", "toolUseId"],
