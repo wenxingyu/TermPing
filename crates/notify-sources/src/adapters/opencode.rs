@@ -12,27 +12,22 @@ const PREFIX: &str = "// ai-cli-complete-notify:opencode-plugin";
 const TEMPLATE: &str = include_str!("../bridges/opencode.js");
 
 fn managed(bytes: &[u8], ctx: &InstallContext) -> bool {
-    let Ok(source) = std::str::from_utf8(bytes) else {
-        return false;
-    };
-    let source = source.replace("\r\n", "\n");
-    let Some(fragment) = source
+    managed_argv(bytes, ctx).is_some()
+}
+
+pub(super) fn managed_argv(bytes: &[u8], ctx: &InstallContext) -> Option<Vec<String>> {
+    let source = std::str::from_utf8(bytes).ok()?.replace("\r\n", "\n");
+    let fragment = source
         .strip_prefix(PREFIX)
-        .and_then(|s| s.strip_prefix("\nconst NOTIFY_CMD = "))
-    else {
-        return false;
-    };
-    let Some((args, tail)) = fragment.split_once(";\nconst DEDUPE_MS") else {
-        return false;
-    };
-    let Ok(argv) = serde_json::from_str::<Vec<String>>(args) else {
-        return false;
-    };
-    owned_argv(&argv, ID, ctx)
+        .and_then(|s| s.strip_prefix("\nconst NOTIFY_CMD = "))?;
+    let (args, tail) = fragment.split_once(";\nconst DEDUPE_MS")?;
+    let argv = serde_json::from_str::<Vec<String>>(args).ok()?;
+    (owned_argv(&argv, ID, ctx)
         && TEMPLATE
             .replace("\r\n", "\n")
             .split_once(";\nconst DEDUPE_MS")
-            .is_some_and(|(_, expected)| tail == expected)
+            .is_some_and(|(_, expected)| tail == expected))
+    .then_some(argv)
 }
 
 impl SourceAdapter for Opencode {

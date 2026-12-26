@@ -5,6 +5,7 @@ pub(crate) mod deepseek;
 pub(crate) mod gemini;
 pub(crate) mod grok;
 pub(crate) mod herdr;
+pub(crate) mod maintenance;
 pub(crate) mod opencode;
 pub(crate) mod zcode;
 
@@ -120,20 +121,15 @@ pub(super) fn owned_command(value: &Value, source: SourceId, ctx: &InstallContex
 }
 
 pub(super) fn owned_process(value: &Value, source: SourceId, ctx: &InstallContext) -> bool {
-    let Some(command) = value["command"].as_str() else {
-        return false;
-    };
-    let Some(list) = value["args"].as_array() else {
-        return false;
-    };
-    let mut argv = vec![command.to_owned()];
-    for entry in list {
-        let Some(arg) = entry.as_str() else {
-            return false;
-        };
-        argv.push(arg.to_owned());
+    process_argv(value).is_some_and(|argv| owned_argv(&argv, source, ctx))
+}
+
+fn process_argv(value: &Value) -> Option<Vec<String>> {
+    let mut argv = vec![value["command"].as_str()?.to_owned()];
+    for entry in value["args"].as_array()? {
+        argv.push(entry.as_str()?.to_owned());
     }
-    owned_argv(&argv, source, ctx)
+    Some(argv)
 }
 
 pub(super) fn clean_blocks(blocks: &mut Vec<Value>, own: impl Fn(&Value) -> bool) {

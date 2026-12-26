@@ -55,5 +55,8 @@
 
 !macro NSIS_HOOK_PREUNINSTALL
   !insertmacro StopInstalledProcesses "$INSTDIR"
-  !insertmacro RemoveInstalledHooks "$INSTDIR"
+  ; A replacement installer refreshes the registered commands after copying the new CLI.
+  ${If} $UpdateMode <> 1
+    !insertmacro RemoveInstalledHooks "$INSTDIR"
+  ${EndIf}
 !macroend

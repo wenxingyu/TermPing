@@ -110,7 +110,7 @@ fn desired(ctx: &InstallContext) -> Result<Value> {
     let hooks = hooked(&ctx.program()?, &json!(ctx.arguments(ID, &[])?));
     Ok(json!({MARKER: digest(&hooks)?, "hooks": hooks}))
 }
-fn owned(root: &Value, ctx: &InstallContext) -> bool {
+pub(super) fn owned(root: &Value, ctx: &InstallContext) -> bool {
     let hooks = &root["hooks"];
     let start = &hooks["UserPromptSubmit"][0]["hooks"][0];
     let Some(command) = start["command"].as_str() else {

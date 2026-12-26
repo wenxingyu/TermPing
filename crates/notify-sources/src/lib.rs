@@ -12,6 +12,7 @@ pub use adapter::{
 };
 pub use adapters::codex::WatchOptions as CodexWatchOptions;
 pub use adapters::deepseek::mount as mount_deepseek_desktop;
+pub use adapters::maintenance::managed_hook_context;
 pub use claim::{Claim, ClaimOutcome, ClaimStore};
 pub use config::{Error, Result};
 pub use ingress::{accept, CompletionPolicy, Receipt};

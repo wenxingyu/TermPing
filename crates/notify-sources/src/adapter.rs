@@ -24,7 +24,7 @@ impl Platform {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub enum Transport {
     #[default]
     Standalone,

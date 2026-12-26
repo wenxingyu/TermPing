@@ -174,8 +174,32 @@ fn input_event(
         return None;
     }
     let mut turn = Turn::default();
+    // Notification often contains only the tool name. Track unresolved calls in
+    // this turn so identical permission messages for successive calls can pass.
+    let mut pending = Vec::new();
     if let Some(records) = transcript.and_then(|path| jsonl_tail(path, 256 * 1024).ok()) {
         for record in records {
+            if record["isSidechain"] == true || record["agent_id"].is_string() {
+                continue;
+            }
+            if record["type"] == "user" && !has_block(&record, "tool_result") {
+                pending.clear();
+            }
+            if let Some(blocks) = record["message"]["content"].as_array() {
+                for block in blocks {
+                    match block["type"].as_str() {
+                        Some("tool_use") => {
+                            if let Some(id) = optional(str_at(block, &["id"])) {
+                                pending.push(id);
+                            }
+                        }
+                        Some("tool_result") => {
+                            pending.retain(|id| id != str_at(block, &["tool_use_id"]));
+                        }
+                        _ => {}
+                    }
+                }
+            }
             turn.observe(&record, call.now.0);
         }
     }
@@ -187,16 +211,18 @@ fn input_event(
     event.output = message.unwrap_or_default();
     event.user_text = turn.user.clone();
     event.skip_summary = true;
-    let turn_token = turn.user_at.map(|at| at.to_string()).unwrap_or_default();
-    event.dedupe_key = Some(format!(
-        "claude-input:{}",
-        key(&[
-            session.as_str(),
-            kind,
-            event.output.as_str(),
-            turn_token.as_str()
-        ])
-    ));
+    let request = optional(str_at(
+        value,
+        &["request_id", "requestId", "tool_use_id", "toolUseId"],
+    ))
+    .or_else(|| pending.pop());
+    let fingerprint = if let Some(id) = request {
+        key(&[&session, kind, "request", &id])
+    } else {
+        let turn_token = turn.user_at.map(|at| at.to_string()).unwrap_or_default();
+        key(&[&session, kind, &event.output, &turn_token])
+    };
+    event.dedupe_key = Some(format!("claude-input:{fingerprint}"));
     event.session_title = turn
         .title()
         .or_else(|| registry_title(&ctx.home, &session))

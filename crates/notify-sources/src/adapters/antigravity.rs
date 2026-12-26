@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 pub(crate) struct Antigravity;
 const ID: SourceId = SourceId::Antigravity;
-const NAME: &str = "ai-cli-complete-notify";
+pub(super) const NAME: &str = "ai-cli-complete-notify";
 
 impl SourceAdapter for Antigravity {
     fn source_id(&self) -> SourceId {
@@ -222,7 +222,7 @@ fn desired(ctx: &InstallContext) -> Result<Value> {
     }))
 }
 
-fn owned(hook: &Value, ctx: &InstallContext) -> bool {
+pub(super) fn owned(hook: &Value, ctx: &InstallContext) -> bool {
     let Some(fields) = hook.as_object() else {
         return false;
     };

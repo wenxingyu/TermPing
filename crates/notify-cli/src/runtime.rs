@@ -108,6 +108,7 @@ fn run(cli: Cli) -> Result<u8> {
         return Ok(0);
     }
     let (mut paths, mut env) = Paths::bootstrap()?;
+    let explicit_data_dir = cli.data_dir.is_some();
     if let Some(path) = cli.data_dir {
         let path = std::path::absolute(path)?;
         let old_env = paths.data_dir.join(".env");
@@ -234,7 +235,7 @@ fn run(cli: Cli) -> Result<u8> {
         Command::Watch(args) => {
             crate::watch::run(&runtime, args)?;
         }
-        Command::Hooks(args) => return runtime.hooks(args),
+        Command::Hooks(args) => return runtime.hooks(args, explicit_data_dir),
         Command::SummaryTest { source, notify } => {
             let mut result = delivery::summary(
                 &runtime.settings,
@@ -528,7 +529,7 @@ impl Runtime {
         Ok(())
     }
 
-    fn hooks(&self, args: HookArgs) -> Result<u8> {
+    fn hooks(&self, args: HookArgs, explicit_data_dir: bool) -> Result<u8> {
         let action = args.action.unwrap_or(HookAction::Status);
         let context = self.source_context();
         if matches!(action, HookAction::Status) {
@@ -563,10 +564,11 @@ impl Runtime {
             return Ok(0);
         }
         if matches!(action, HookAction::Update) {
-            return self.update_installed_hooks(&context);
+            let target = args.target.as_deref().map(str::parse).transpose()?;
+            return self.maintain_hooks(&context, target, true, explicit_data_dir);
         }
         if matches!(action, HookAction::Uninstall) && args.target.is_none() {
-            return self.uninstall_installed_hooks(&context);
+            return self.maintain_hooks(&context, None, false, false);
         }
         let target: SourceId = args
             .target
@@ -638,66 +640,52 @@ impl Runtime {
         Ok(0)
     }
 
-    fn update_installed_hooks(&self, context: &InstallContext) -> Result<u8> {
-        let mut updated = Vec::new();
+    fn maintain_hooks(
+        &self,
+        context: &InstallContext,
+        target: Option<SourceId>,
+        updating: bool,
+        explicit_data_dir: bool,
+    ) -> Result<u8> {
+        let mut changed = Vec::new();
         let mut failed = BTreeMap::new();
-        for handler in adapters() {
+        for handler in adapters().filter(|h| target.is_none_or(|id| h.source_id() == id)) {
             let id = handler.source_id();
-            if !handler
-                .hook_status(context)
-                .is_ok_and(|status| status.installed)
-            {
-                continue;
-            }
-            match handler.install_hooks(context) {
-                Ok(_) => updated.push(id.to_string()),
+            let result =
+                notify_sources::managed_hook_context(id, context, updating).and_then(|existing| {
+                    let Some(mut saved) = existing else {
+                        return Ok(None);
+                    };
+                    if updating {
+                        if explicit_data_dir {
+                            saved.data_dir.clone_from(&context.data_dir);
+                        }
+                        if self.daemon.is_some() {
+                            saved.transport.clone_from(&context.transport);
+                        }
+                        handler.install_hooks(&saved).map(Some)
+                    } else {
+                        handler.uninstall_hooks(&saved).map(Some)
+                    }
+                });
+            match result {
+                Ok(Some(_)) => changed.push(id.to_string()),
+                Ok(None) => (),
                 Err(error) => {
                     failed.insert(id.to_string(), error.to_string());
                 }
             }
         }
         if self.json {
+            let key = if updating { "updated" } else { "removed" };
             emit_json(
-                &json!({"ok":failed.is_empty(),"updated":updated,"failed":failed}),
+                &json!({"ok":failed.is_empty(),(key):changed,"failed":failed}),
                 false,
             )?;
         } else {
-            for id in &updated {
-                write_stdout(&format!("已更新 {id} 集成"))?;
-            }
-            for (id, error) in &failed {
-                eprintln!("{id}: {error}");
-            }
-        }
-        Ok(u8::from(!failed.is_empty()))
-    }
-
-    fn uninstall_installed_hooks(&self, context: &InstallContext) -> Result<u8> {
-        let mut removed = Vec::new();
-        let mut failed = BTreeMap::new();
-        for handler in adapters() {
-            let id = handler.source_id();
-            if !handler
-                .hook_status(context)
-                .is_ok_and(|status| status.installed)
-            {
-                continue;
-            }
-            match handler.uninstall_hooks(context) {
-                Ok(_) => removed.push(id.to_string()),
-                Err(error) => {
-                    failed.insert(id.to_string(), error.to_string());
-                }
-            }
-        }
-        if self.json {
-            emit_json(
-                &json!({"ok":failed.is_empty(),"removed":removed,"failed":failed}),
-                false,
-            )?;
-        } else {
-            for id in &removed {
-                write_stdout(&format!("已卸载 {id} 集成"))?;
+            let verb = if updating { "已更新" } else { "已卸载" };
+            for id in &changed {
+                write_stdout(&format!("{verb} {id} 集成"))?;
             }
             for (id, error) in &failed {
                 eprintln!("{id}: {error}");

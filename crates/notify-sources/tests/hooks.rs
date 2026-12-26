@@ -221,6 +221,9 @@ fn legacy_gemini_and_claude_handlers_keep_matcher_and_options() {
             json!({"hooks":[{"event":event,"command":command},
             {"event":event,"matcher":"target","command":"owned by another app","timeout":7}]}),
         );
+        assert!(notify_sources::managed_hook_context(id, &ctx, true)
+            .unwrap()
+            .is_some());
         source.install_hooks(&ctx).unwrap();
         let now = installed_file(&path);
         let blocks = now["hooks"][event].as_array().unwrap();
@@ -871,7 +874,19 @@ fn herdr_reconnect_preserves_configuration_and_owns_only_its_bridge() {
     let state = root.path().join("plugin.state");
     fs::write(&state, b"true").unwrap();
     let adapter = adapter(SourceId::Herdr);
+    assert!(
+        notify_sources::managed_hook_context(SourceId::Herdr, &ctx, true)
+            .unwrap()
+            .is_none(),
+        "a third-party plugin alone is not our bridge"
+    );
     let status = adapter.install_hooks(&ctx).unwrap();
+    let mut defaults = ctx.clone();
+    defaults.data_dir = root.path().join("new default");
+    let recovered = notify_sources::managed_hook_context(SourceId::Herdr, &defaults, true)
+        .unwrap()
+        .unwrap();
+    assert_eq!(recovered.data_dir, ctx.data_dir);
     assert_eq!(status.details.unwrap()["configured"], true);
     assert!(fs::read_to_string(&env_path)
         .unwrap()
@@ -884,6 +899,69 @@ fn herdr_reconnect_preserves_configuration_and_owns_only_its_bridge() {
     fs::remove_file(&env_path).unwrap();
     assert!(adapter.install_hooks(&ctx).unwrap().installed);
     assert!(!adapter.uninstall_hooks(&ctx).unwrap().installed);
+}
+
+#[test]
+fn maintenance_recovers_native_hook_arguments_after_the_executable_moves() {
+    let root = tempfile::tempdir().unwrap();
+    let mut old = context(root.path(), Platform::current());
+    old.executable = root.path().join("previous install").join(if cfg!(windows) {
+        "ai-reminder.exe"
+    } else {
+        "ai-reminder"
+    });
+    old.transport = Transport::Daemon(if cfg!(windows) {
+        PathBuf::from(r"\\.\pipe\custom-notify")
+    } else {
+        root.path().join("custom socket")
+    });
+    for source in adapters().filter(|a| a.source_id() != SourceId::Herdr) {
+        let id = source.source_id();
+        source.install_hooks(&old).unwrap();
+        let mut current = context(root.path(), Platform::current());
+        // DeepSeek stores its bundle inside the selected profile.
+        if id != SourceId::Deepseek {
+            current.data_dir = root.path().join("new default");
+        }
+        let saved = notify_sources::managed_hook_context(id, &current, true)
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved.executable, current.executable, "{id}");
+        assert_eq!(saved.data_dir, old.data_dir, "{id}");
+        assert_eq!(saved.transport, old.transport, "{id}");
+        assert!(source.install_hooks(&saved).unwrap().installed, "{id}");
+    }
+}
+
+#[test]
+fn claude_request_identity_takes_priority_over_the_transcript_and_message() {
+    let root = tempfile::tempdir().unwrap();
+    let ctx = context(root.path(), Platform::current());
+    let transcript = root.path().join("session.jsonl");
+    fs::write(
+        &transcript,
+        json!({"type":"assistant","message":{"content":[
+        {"type":"tool_use","id":"unrelated"}]}})
+        .to_string(),
+    )
+    .unwrap();
+    let key = |request: &str, message: &str| {
+        norm(
+            &ctx,
+            SourceId::Claude,
+            json!({"hook_event_name":"Notification",
+            "notification_type":"permission_prompt","session_id":"s","transcript_path":transcript,
+            "request_id":request,"message":message}),
+            1000,
+            None,
+        )
+        .unwrap()
+        .dedupe_key
+        .unwrap()
+    };
+    assert_ne!(key("a", "Bash"), key("b", "Bash"));
+    assert_eq!(key("a", "Bash"), key("a", "retry"));
+    assert_ne!(key("a", "Bash"), key("", "Bash"));
 }
 
 #[test]

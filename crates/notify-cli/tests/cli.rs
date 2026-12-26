@@ -29,6 +29,17 @@ impl Sandbox {
         self.root.path()
     }
     fn configure(&self, cmd: &mut Command) {
+        for key in [
+            "CODEX_HOME",
+            "OPENCODE_CONFIG_DIR",
+            "ZCODE_CONFIG_DIR",
+            "GROK_HOME",
+            "HERDR_CONFIG_DIR",
+            "DSH_HOME",
+        ] {
+            cmd.env_remove(key);
+        }
+        cmd.env("HERDR_BIN_PATH", self.path().join("no-herdr"));
         cmd.current_dir(self.path())
             .env("AI_CLI_COMPLETE_NOTIFY_DATA_DIR", self.path())
             .env("AI_CLI_COMPLETE_NOTIFY_ENV_PATH", &self.env)
@@ -594,6 +605,86 @@ fn windows_popup_rejects_unknown_protocol() {
     assert!(output.stdout.is_empty());
 }
 
+#[cfg(windows)]
+#[test]
+fn windows_nsis_replacement_preserves_hooks_and_real_uninstall_removes_them() {
+    let nsis = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap()).join("tauri/NSIS");
+    let compiler = nsis.join("makensis.exe");
+    if !compiler.is_file() {
+        eprintln!("NSIS unavailable; run after npm run dist:windows");
+        return;
+    }
+    // Compile only the production lifecycle macros. The test installer never
+    // touches the shell, installed applications, registry, or actual user profile.
+    let s = Sandbox::new();
+    fs::write(
+        s.path().join("installer-hooks.nsh"),
+        include_bytes!("../../../src-tauri/windows/installer-hooks.nsh"),
+    )
+    .unwrap();
+    let script = s.path().join("lifecycle.nsi");
+    fs::write(
+        &script,
+        format!(
+            r#"
+Unicode true
+RequestExecutionLevel user
+SilentInstall silent
+OutFile "lifecycle.exe"
+!include LogicLib.nsh
+!include FileFunc.nsh
+!addplugindir "{}"
+!include "installer-hooks.nsh"
+!define MAINBINARYNAME "ai-cli-notify"
+LangString failedToKillApp 1033 "failed to stop process"
+Var UpdateMode
+Section
+  StrCpy $INSTDIR "$EXEDIR"
+  ${{GetOptions}} $CMDLINE "/UPDATE" $UpdateMode
+  ${{IfNot}} ${{Errors}}
+    StrCpy $UpdateMode 1
+  ${{EndIf}}
+  ${{GetOptions}} $CMDLINE "/INSTALL" $0
+  ${{IfNot}} ${{Errors}}
+    !insertmacro NSIS_HOOK_POSTINSTALL
+  ${{Else}}
+    !insertmacro NSIS_HOOK_PREUNINSTALL
+  ${{EndIf}}
+SectionEnd
+"#,
+            nsis.join(r"Plugins\x86-unicode\additional").display()
+        ),
+    )
+    .unwrap();
+    let build = Command::new(compiler)
+        .arg("/INPUTCHARSET")
+        .arg("UTF8")
+        .arg(script)
+        .output()
+        .unwrap();
+    code(&build, 0);
+    fs::copy(EXE, s.path().join("ai-reminder.exe")).unwrap();
+    let phase = |arg: &str| {
+        let mut cmd = Command::new(s.path().join("lifecycle.exe"));
+        s.configure(&mut cmd);
+        code(&cmd.arg(arg).output().unwrap(), 0);
+    };
+    code(&s.run(&["hooks", "install", "--target", "claude"], b""), 0);
+    let path = s.path().join(".claude/settings.json");
+    let before = fs::read(&path).unwrap();
+    phase("/UPDATE");
+    assert_eq!(fs::read(&path).unwrap(), before);
+    phase("/INSTALL");
+    let root: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let cmd = root["hooks"]["Stop"][0]["hooks"][0]["command"]
+        .as_str()
+        .unwrap();
+    assert!(cmd.contains(s.path().join("ai-reminder.exe").to_str().unwrap()));
+    phase("/UNINSTALL");
+    let root: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert!(root["hooks"]["Stop"].is_null() && root["hooks"]["Notification"].is_null());
+}
+
 #[test]
 fn hooks_update_and_bulk_uninstall_refresh_and_remove_installed_sources() {
     fn replace_commands(value: &mut Value, from: &str, to: &str) {
@@ -636,9 +727,18 @@ fn hooks_update_and_bulk_uninstall_refresh_and_remove_installed_sources() {
     let claude_path = s.path().join(".claude/settings.json");
     let gemini_path = s.path().join(".gemini/settings.json");
     assert!(claude_path.is_file() && gemini_path.is_file());
-    let old = r"C:\old\ai-reminder.exe";
+    let old = if cfg!(windows) {
+        r"C:\old\ai-reminder.exe"
+    } else {
+        "/old/ai-reminder"
+    };
     let mut claude: Value = serde_json::from_slice(&fs::read(&claude_path).unwrap()).unwrap();
     replace_commands(&mut claude, EXE, old);
+    // Pre-Notification Claude installations only registered Stop.
+    claude["hooks"]
+        .as_object_mut()
+        .unwrap()
+        .remove("Notification");
     claude["hooks"]["Stop"]
         .as_array_mut()
         .unwrap()
@@ -651,6 +751,7 @@ fn hooks_update_and_bulk_uninstall_refresh_and_remove_installed_sources() {
     code(&s.run(&["hooks", "update"], b""), 0);
     let claude: Value = serde_json::from_slice(&fs::read(&claude_path).unwrap()).unwrap();
     let claude_commands = commands(&claude);
+    assert_eq!(commands(&claude["hooks"]["Notification"]).len(), 1);
     assert!(claude_commands
         .iter()
         .any(|command| command.contains(EXE) && command.contains("--source claude")));
@@ -684,4 +785,180 @@ fn hooks_update_and_bulk_uninstall_refresh_and_remove_installed_sources() {
     let status = s.run(&["hooks", "status", "--target", "gemini"], b"");
     code(&status, 0);
     assert_eq!(json_output(&status)["gemini"]["installed"], false);
+}
+
+#[test]
+fn bulk_uninstall_removes_partial_claude_hooks_but_leaves_foreign_commands() {
+    let s = Sandbox::new();
+    code(&s.run(&["hooks", "install", "--target", "claude"], b""), 0);
+    let path = s.path().join(".claude/settings.json");
+    let mut root: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let foreign = json!([{"hooks":[{"command":"other-tool"}]}]);
+    root["hooks"]["Notification"] = foreign.clone();
+    fs::write(&path, serde_json::to_vec(&root).unwrap()).unwrap();
+    let status = s.run(&["hooks", "status", "--target", "claude"], b"");
+    assert_eq!(json_output(&status)["claude"]["installed"], false);
+    let out = s.run(&["hooks", "uninstall", "--json"], b"");
+    code(&out, 0);
+    assert_eq!(json_output(&out)["removed"], json!(["claude"]));
+    let root: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    assert_eq!(root["hooks"], json!({"Notification":foreign}));
+}
+
+#[test]
+fn hook_update_scopes_targets_and_preserves_per_source_arguments() {
+    let s = Sandbox::new();
+    let endpoint = if cfg!(windows) {
+        r"\\.\pipe\custom-review"
+    } else {
+        "/tmp/custom-review.sock"
+    };
+    for id in ["claude", "gemini"] {
+        let data = s.path().join(format!("custom {id}"));
+        code(
+            &s.run(
+                &[
+                    "hooks",
+                    "install",
+                    "--target",
+                    id,
+                    "--data-dir",
+                    data.to_str().unwrap(),
+                    "--daemon-endpoint",
+                    endpoint,
+                ],
+                b"",
+            ),
+            0,
+        );
+    }
+    let claude = s.path().join(".claude/settings.json");
+    let gemini = s.path().join(".gemini/settings.json");
+    let before = [fs::read(&claude).unwrap(), fs::read(&gemini).unwrap()];
+    let out = s.run(&["hooks", "update", "--target", "claude", "--json"], b"");
+    code(&out, 0);
+    assert_eq!(json_output(&out)["updated"], json!(["claude"]));
+    code(&s.run(&["hooks", "update", "--target", "unknown"], b""), 1);
+    code(&s.run(&["hooks", "update"], b""), 0);
+    assert_eq!(
+        [fs::read(&claude).unwrap(), fs::read(&gemini).unwrap()],
+        before
+    );
+    let new_data = s.path().join("explicit override");
+    code(
+        &s.run(
+            &[
+                "hooks",
+                "update",
+                "--target",
+                "claude",
+                "--data-dir",
+                new_data.to_str().unwrap(),
+            ],
+            b"",
+        ),
+        0,
+    );
+    let updated: Value = serde_json::from_slice(&fs::read(&claude).unwrap()).unwrap();
+    let cmd = updated["hooks"]["Stop"][0]["hooks"][0]["command"]
+        .as_str()
+        .unwrap();
+    assert!(cmd.contains("explicit override") && cmd.contains(endpoint));
+    assert_eq!(fs::read(gemini).unwrap(), before[1]);
+}
+
+#[test]
+fn hook_maintenance_reports_invalid_config_and_continues_other_sources() {
+    let s = Sandbox::new();
+    code(&s.run(&["hooks", "install", "--target", "gemini"], b""), 0);
+    let path = s.path().join(".claude/settings.json");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, b"{bad").unwrap();
+    let targeted = s.run(&["hooks", "update", "--target", "gemini", "--json"], b"");
+    code(&targeted, 0);
+    assert_eq!(json_output(&targeted)["failed"], json!({}));
+    for (action, key) in [("update", "updated"), ("uninstall", "removed")] {
+        let out = s.run(&["hooks", action, "--json"], b"");
+        code(&out, 1);
+        let report = json_output(&out);
+        assert_eq!(report["ok"], false);
+        assert!(report["failed"]["claude"].is_string());
+        assert_eq!(report[key], json!(["gemini"]));
+        assert_eq!(fs::read(&path).unwrap(), b"{bad");
+    }
+}
+
+#[test]
+fn conflicting_hook_profiles_are_reported_without_rewriting_either_command() {
+    let s = Sandbox::new();
+    code(&s.run(&["hooks", "install", "--target", "claude"], b""), 0);
+    let path = s.path().join(".claude/settings.json");
+    let mut root: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let command = &mut root["hooks"]["Stop"][0]["hooks"][0]["command"];
+    *command = json!(command.as_str().unwrap().replace(
+        s.path().to_str().unwrap(),
+        s.path().join("other").to_str().unwrap()
+    ));
+    let original = serde_json::to_vec(&root).unwrap();
+    fs::write(&path, &original).unwrap();
+    let report = s.run(&["hooks", "update", "--target", "claude", "--json"], b"");
+    code(&report, 1);
+    assert!(json_output(&report)["failed"]["claude"]
+        .as_str()
+        .unwrap()
+        .contains("conflicting"));
+    assert_eq!(fs::read(&path).unwrap(), original);
+    let removed = s.run(&["hooks", "uninstall", "--json"], b"");
+    code(&removed, 0);
+    assert_eq!(json_output(&removed)["removed"], json!(["claude"]));
+}
+
+#[test]
+fn claude_permission_alerts_dedupe_replays_but_deliver_distinct_tool_calls() {
+    let s = Sandbox::new();
+    let server = Server::bind();
+    s.set(json!({"version":2,"daemon":{"mode":"standalone"},
+        "sources":{"claude":{"enabled":true,"channels":{"webhook":true}}},
+        "channels":{"desktop":{"enabled":false},"sound":{"enabled":false},
+        "webhook":{"enabled":true,"urls":[server.url()]}}}));
+    let path = s.path().join("transcript.jsonl");
+    let mut records = vec![
+        json!({"type":"user","entrypoint":"cli","timestamp":1000,"message":{"content":"Run both"}}),
+    ];
+    let payload = serde_json::to_vec(&json!({"hook_event_name":"Notification","notification_type":"permission_prompt",
+        "message":"Claude needs your permission to use Bash","session_id":"test","transcript_path":path})).unwrap();
+    let args = [
+        "notify",
+        "--source",
+        "claude",
+        "--from-hook",
+        "--force",
+        "--json",
+    ];
+    for id in ["call-one", "call-two"] {
+        records.push(json!({"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","id":id}]}}));
+        fs::write(
+            &path,
+            records
+                .iter()
+                .map(Value::to_string)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+        .unwrap();
+        let child = s.spawn(&args, &payload);
+        let (stream, _, _) = server.post();
+        respond(stream, "200 OK", "{}");
+        let result = child.wait_with_output().unwrap();
+        code(&result, 0);
+        assert_eq!(json_output(&result)["skipped"], false);
+        let replay = s.run(&args, &payload);
+        assert!(json_output(&replay)["reason"]
+            .as_str()
+            .unwrap()
+            .contains("duplicate"));
+        records.push(
+            json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":id}]}}),
+        );
+    }
 }

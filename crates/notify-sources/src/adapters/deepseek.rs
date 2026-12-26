@@ -76,11 +76,7 @@ impl SourceAdapter for Deepseek {
     }
     fn hook_status(&self, ctx: &InstallContext) -> Result<HookStatus> {
         let path = self.settings_path(ctx);
-        safe_dirs(&path, 1)?;
-        let installed = FILES.into_iter().all(|name| {
-            config::read(&directory(ctx).join(name))
-                .is_ok_and(|raw| raw.is_some_and(|bytes| owned(name, &bytes, ctx)))
-        });
+        let installed = managed_argv(ctx)?.is_some();
         let mut status = HookStatus::new(path, installed);
         let (registered, reason) = if ctx.platform == Platform::Macos {
             registration(ctx)
@@ -168,27 +164,42 @@ fn manifest() -> Value {
     })
 }
 
+pub(super) fn managed_argv(ctx: &InstallContext) -> Result<Option<Vec<String>>> {
+    let dir = directory(ctx);
+    safe_dirs(&dir.join("index.js"), 1)?;
+    let mut argv = None;
+    for name in FILES {
+        let Some(bytes) = config::read(&dir.join(name))? else {
+            return Ok(None);
+        };
+        if name == "index.js" {
+            argv = script_argv(&bytes, ctx);
+        } else if !owned(name, &bytes, ctx) {
+            return Ok(None);
+        }
+    }
+    Ok(argv)
+}
+
+fn script_argv(bytes: &[u8], ctx: &InstallContext) -> Option<Vec<String>> {
+    let template = SOURCE.replace("\r\n", "\n");
+    let (prefix, suffix) = template.split_once("__NOTIFY_COMMAND__")?;
+    let script = std::str::from_utf8(bytes).ok()?.replace("\r\n", "\n");
+    let command = script.strip_prefix(prefix)?.strip_suffix(suffix)?;
+    let value: Value = serde_json::from_str(command).ok()?;
+    if value.as_object()?.len() != 2 {
+        return None;
+    }
+    super::process_argv(&value).filter(|args| crate::adapter::owned_argv(args, ID, ctx))
+}
+
 fn owned(name: &str, bytes: &[u8], ctx: &InstallContext) -> bool {
     match name {
         "package.json" => config::decode(bytes).is_ok_and(|v| v == manifest()),
         "cordis.patch.yml" => {
             std::str::from_utf8(bytes).is_ok_and(|yaml| yaml.replace("\r\n", "\n") == PATCH)
         }
-        "index.js" => {
-            let template = SOURCE.replace("\r\n", "\n");
-            let (prefix, suffix) = template.split_once("__NOTIFY_COMMAND__").unwrap();
-            std::str::from_utf8(bytes).is_ok_and(|script| {
-                let script = script.replace("\r\n", "\n");
-                script
-                    .strip_prefix(prefix)
-                    .and_then(|body| body.strip_suffix(suffix))
-                    .and_then(|command| serde_json::from_str::<Value>(command).ok())
-                    .is_some_and(|argv| {
-                        argv.as_object().is_some_and(|fields| fields.len() == 2)
-                            && super::owned_process(&argv, ID, ctx)
-                    })
-            })
-        }
+        "index.js" => script_argv(bytes, ctx).is_some(),
         _ => false,
     }
 }

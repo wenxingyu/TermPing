@@ -287,50 +287,49 @@ fn bridge(ctx: &InstallContext) -> Result<String> {
     Ok(format!("#!/bin/sh\n{MARKER}\nset -eu\nunset AI_CLI_COMPLETE_NOTIFY_DESKTOP_STDOUT\nexec {executable} \"$@\" --data-dir {data}{daemon}\n"))
 }
 
+pub(super) fn managed_argv(ctx: &InstallContext) -> Result<Option<Vec<String>>> {
+    if !is_executable(&binary(ctx)) || plugin(ctx)?.is_none() {
+        return Ok(None);
+    }
+    let path = plugin_dir(ctx)?.join(BRIDGE);
+    Ok(config::read(&path)?.and_then(|bytes| bridge_argv(&bytes, ctx)))
+}
+
 fn owned_bridge(bytes: &[u8], ctx: &InstallContext) -> bool {
-    let Ok(text) = std::str::from_utf8(bytes) else {
-        return false;
-    };
+    bridge_argv(bytes, ctx).is_some()
+}
+
+fn bridge_argv(bytes: &[u8], ctx: &InstallContext) -> Option<Vec<String>> {
+    let text = std::str::from_utf8(bytes).ok()?;
     let mut lines = text.lines();
     if lines.next() != Some("#!/bin/sh") {
-        return false;
+        return None;
     }
     let step = lines.next();
     let generated = step == Some(MARKER);
     if (if generated { lines.next() } else { step }) != Some("set -eu")
         || lines.next() != Some("unset AI_CLI_COMPLETE_NOTIFY_DESKTOP_STDOUT")
     {
-        return false;
+        return None;
     }
-    let Some(line) = lines.next() else {
-        return false;
-    };
+    let line = lines.next()?;
     let line = if line == "export AI_CLI_COMPLETE_NOTIFY_PACKAGED=1" {
         lines.next().unwrap_or("")
     } else {
         line
     };
-    let Some((head, tail)) = line
+    let (head, tail) = line
         .strip_prefix("exec ")
-        .and_then(|line| line.split_once(" \"$@\""))
-    else {
-        return false;
-    };
+        .and_then(|line| line.split_once(" \"$@\""))?;
     if lines.next().is_some() {
-        return false;
+        return None;
     }
-    let mut head = match crate::adapter::split_command(head) {
-        Some(argv) => argv,
-        None => return false,
-    };
-    let tail = match crate::adapter::split_command(tail) {
-        Some(argv) => argv,
-        None => return false,
-    };
+    let mut head = crate::adapter::split_command(head)?;
+    let tail = crate::adapter::split_command(tail)?;
     if generated && tail.first().map(String::as_str) != Some("--data-dir")
         || !generated && !tail.is_empty()
     {
-        return false;
+        return None;
     }
     head.extend(
         ["notify", "--source", "herdr", "--from-hook"]
@@ -338,7 +337,7 @@ fn owned_bridge(bytes: &[u8], ctx: &InstallContext) -> bool {
             .map(String::from),
     );
     head.extend(tail);
-    crate::adapter::owned_argv(&head, ID, ctx)
+    crate::adapter::owned_argv(&head, ID, ctx).then_some(head)
 }
 
 fn write_bridge(dir: &Path, ctx: &InstallContext) -> Result<()> {
