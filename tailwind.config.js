@@ -6,8 +6,8 @@ module.exports = {
       colors: {
         bg0: 'var(--bg0)',
         bg1: 'var(--bg1)',
-        accent: '#6e7bff',
-        accent2: '#3a6cff',
+        accent: '#2188ff',
+        accent2: '#0764f8',
         muted: 'var(--muted)',
         card: 'var(--surface)',
         'card-dark': 'var(--surface-ink)',

@@ -18,7 +18,7 @@ use std::{
 pub use network::telegram_check;
 pub use notify_summary::summary;
 #[cfg(windows)]
-pub use platform::run_windows_popup;
+pub use platform::{run_windows_popup, sync_popup_theme};
 
 #[derive(Debug, Serialize)]
 pub struct Delivery {

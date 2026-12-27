@@ -1,27 +1,52 @@
-import logo from '../../desktop/assets/tray.png';
-import ThemeSelector from './ThemeSelector';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import {
+  Bell,
+  Blocks,
+  BookOpen,
+  ChevronDown,
+  ChevronsLeft,
+  ChevronsRight,
+  Info,
+  LayoutDashboard,
+  Plug,
+  Puzzle,
+  Radio,
+  Settings,
+  Sparkles,
+  Terminal,
+} from 'lucide-react';
+import type { ThemeMode } from '@/lib/theme';
+import ThemeSelector from './ThemeSelector';
 
-const NAV_ITEMS = [
-  { id: 'notifications', key: 'nav.notifications', index: '01' },
-  { id: 'sources', key: 'nav.sources', index: '02' },
-  { id: 'integrations', key: 'nav.integrations', index: '03' },
-  { id: 'third-party', key: 'nav.thirdParty', index: '04' },
-  { id: 'summary', key: 'nav.summary', index: '05' },
-  { id: 'system', key: 'nav.system', index: '06' },
-  { id: 'about-project', key: 'nav.aboutProject', index: '07' },
-];
+export const pageIcons = {
+  overview: LayoutDashboard,
+  notifications: Bell,
+  sources: Blocks,
+  integrations: Plug,
+  'third-party': Puzzle,
+  watch: Radio,
+  summary: Sparkles,
+  system: Settings,
+  'about-project': Info,
+  guide: BookOpen,
+};
+const groups = [
+  ['center', 'overview', 'notifications', 'sources'],
+  ['services', 'integrations', 'third-party', 'watch', 'summary'],
+  ['preferences', 'system', 'about-project'],
+] as const;
 
-interface SidebarProps {
+interface Props {
   activePanel: string;
   onNavigate: (id: string) => void;
   onOpenGuide?: () => void;
   version: string;
-  hasUpdate?: boolean;
+  hasUpdate: boolean;
+  theme: ThemeMode;
+  onThemeChange: (value: ThemeMode) => void;
   language: string;
   onLanguageChange: (lang: string) => void;
-  watchRunning: boolean;
-  onWatchToggle: () => void;
 }
 
 export default function Sidebar({
@@ -29,92 +54,121 @@ export default function Sidebar({
   onNavigate,
   onOpenGuide,
   version,
-  hasUpdate = false,
+  hasUpdate,
+  theme,
+  onThemeChange,
   language,
   onLanguageChange,
-  watchRunning,
-  onWatchToggle,
-}: SidebarProps) {
+}: Props) {
   const { t } = useTranslation();
-
+  const [folded, setFolded] = useState(() => window.matchMedia('(max-width: 900px)').matches);
+  useEffect(() => {
+    const compact = window.matchMedia('(max-width: 900px)');
+    const resize = () => setFolded(compact.matches);
+    compact.addEventListener('change', resize);
+    return () => compact.removeEventListener('change', resize);
+  }, []);
+  const closeCompactMenu = () => {
+    if (window.matchMedia('(max-width: 900px)').matches) setFolded(true);
+  };
+  const [closed, setClosed] = useState<string[]>([]);
   return (
-    <aside className="sidebar-shell overflow-auto">
-      <div className="sidebar-stack">
-        <div className="sidebar-card">
-          <div className="flex items-center gap-2.5">
-            <img src={logo} alt="" width={48} height={48} className="shrink-0" />
-            <h1 className="sidebar-title">
-              TermPing
-            </h1>
-            <button type="button" onClick={() => onNavigate('about-project')}
-              aria-label={hasUpdate ? t('aboutProject.update.newVersionHint') : t('section.aboutProject.title')}
-              title={hasUpdate ? t('aboutProject.update.newVersionHint') : t('section.aboutProject.title')}
-              className="relative ml-auto shrink-0 rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] border border-[rgba(110,123,255,0.36)] bg-[rgba(110,123,255,0.14)] px-2 py-1 text-[11px] font-semibold text-[var(--text)]">
-              v{version}
-              {hasUpdate && <span aria-hidden="true" className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-red-500" />}
-            </button>
-          </div>
-          <div className="sidebar-subtitle">{t('brand.subtitle')}</div>
-
-          <div className="mt-5 space-y-3">
-            <div className="meta-pair">
-              <div className="meta-label">
-                <span className="meta-value">{t('ui.watchToggle')}</span>
-                <span className="text-[13px] text-[rgba(232,239,255,0.88)]">
-                  {watchRunning ? t('watch.status.running') : t('watch.status.stopped')}
-                </span>
-              </div>
-              <label className="switch">
-                <input type="checkbox" checked={watchRunning} onChange={onWatchToggle} />
-                <span className="slider" />
-              </label>
-            </div>
-
-            <div className="meta-pair">
-              <div className="meta-label">
-                <span className="meta-value">{t('ui.language')}</span>
-                <span className="text-[13px] text-[rgba(232,239,255,0.88)]">
-                  {language === 'zh-CN' ? 'Chinese' : 'English'}
-                </span>
-              </div>
-              <select
-                value={language}
-                onChange={(e) => onLanguageChange(e.target.value)}
-                className="min-w-[108px] rounded-2xl border border-white/[0.10] bg-black/20 px-3 py-2 text-[13px] text-[var(--text)] outline-none"
-              >
-                <option value="zh-CN">中文</option>
-                <option value="en">English</option>
-              </select>
-            </div>
-            <ThemeSelector />
-          </div>
+    <aside className={`sidebar-shell ${folded ? 'folded' : ''}`}>
+      <div className="brand">
+        <span className="brand-icon">
+          <Terminal size={25} strokeWidth={2.8} />
+        </span>
+        <div>
+          <h1 className="sidebar-title">TermPing</h1>
+          <p>{t('brand.subtitle')}</p>
         </div>
-
-        <nav className="nav-list">
-          {onOpenGuide && (
-            <button
-              type="button"
-              onClick={onOpenGuide}
-              aria-current={activePanel === 'guide' ? 'page' : undefined}
-              className={`nav-item nav-guide${activePanel === 'guide' ? ' active' : ''}`}
+      </div>
+      <nav>
+        {groups.map(([group, ...items]) => {
+          const expanded = folded || !closed.includes(group);
+          return (
+            <div key={group}>
+              {!folded && (
+                <button
+                  className="nav-group"
+                  aria-expanded={expanded}
+                  onClick={() => setClosed(expanded ? [...closed, group] : closed.filter((g) => g !== group))}
+                >
+                  {t('nav.' + group)}
+                  <ChevronDown size={14} />
+                </button>
+              )}
+              {expanded &&
+                items.map((id) => {
+                  const Icon = pageIcons[id];
+                  const label = t('nav.' + id);
+                  return (
+                    <button
+                      key={id}
+                      data-panel={id}
+                      title={label}
+                      aria-label={label}
+                      aria-current={activePanel === id ? 'page' : undefined}
+                      className={`nav-item ${activePanel === id ? 'active' : ''}`}
+                      onClick={() => {
+                        onNavigate(id);
+                        closeCompactMenu();
+                      }}
+                    >
+                      <Icon size={19} />
+                      {!folded && label}
+                    </button>
+                  );
+                })}
+            </div>
+          );
+        })}
+        {onOpenGuide && (
+          <button
+            className="nav-guide"
+            title={t('nav.guide')}
+            aria-current={activePanel === 'guide' ? 'page' : undefined}
+            onClick={() => { onOpenGuide(); closeCompactMenu(); }}
+          >
+            {!folded && (
+              <span>
+                {t('nav.guide')} ↗<small>{t('quickStart.title')}</small>
+              </span>
+            )}
+            <BookOpen size={folded ? 20 : 48} />
+          </button>
+        )}
+      </nav>
+      <footer>
+        <div className="sidebar-tools">
+          <ThemeSelector mode={theme} onChange={onThemeChange} />
+          {!folded && (
+            <select
+              aria-label={t('ui.language')}
+              value={language}
+              onChange={(e) => onLanguageChange(e.target.value)}
             >
-              <span className="nav-label">{t('nav.guide')}</span>
-              <span aria-hidden="true">→</span>
+              <option value="zh-CN">中文</option>
+              <option value="en">EN</option>
+            </select>
+          )}
+        </div>
+        <div className="sidebar-tools">
+          {!folded && (
+            <button
+              className="version"
+              title={hasUpdate ? t('aboutProject.update.newVersionHint') : t('section.aboutProject.title')}
+              onClick={() => { onNavigate('about-project'); closeCompactMenu(); }}
+            >
+              v{version}
+              {hasUpdate && <i />}
             </button>
           )}
-          {NAV_ITEMS.map((item) => (
-            <button
-              key={item.id}
-              onClick={() => onNavigate(item.id)}
-              className={`nav-item ${activePanel === item.id ? 'active' : ''}`}
-            >
-              <span className="nav-marker">{item.index}</span>
-              <span className="nav-label">{t(item.key)}</span>
-            </button>
-          ))}
-        </nav>
-
-      </div>
+          <button title={t('nav.fold')} onClick={() => setFolded(!folded)}>
+            {folded ? <ChevronsRight size={18} /> : <ChevronsLeft size={18} />}
+          </button>
+        </div>
+      </footer>
     </aside>
   );
 }

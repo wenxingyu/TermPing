@@ -50,6 +50,37 @@ impl CloseBehavior {
     }
 }
 
+// Work areas and window frames are both measured in physical pixels.
+#[cfg(windows)]
+fn fit_main_window(win: &tauri::WebviewWindow) -> tauri::Result<()> {
+    if win.is_maximized()? || win.is_minimized()? {
+        return Ok(());
+    }
+    let Some(monitor) = win.current_monitor()? else {
+        return Ok(());
+    };
+    let work = monitor.work_area();
+    let outer = win.outer_size()?;
+    let inner = win.inner_size()?;
+    let width = outer.width.min(work.size.width);
+    let height = outer.height.min(work.size.height);
+    if width < outer.width || height < outer.height {
+        win.set_size(tauri::PhysicalSize::new(
+            inner.width.saturating_sub(outer.width - width).max(1),
+            inner.height.saturating_sub(outer.height - height).max(1),
+        ))?;
+    }
+    let pos = win.outer_position()?;
+    let left = work.position.x;
+    let top = work.position.y;
+    let x = pos.x.clamp(left, left + (work.size.width - width) as i32);
+    let y = pos.y.clamp(top, top + (work.size.height - height) as i32);
+    if (x, y) != (pos.x, pos.y) {
+        win.set_position(tauri::PhysicalPosition::new(x, y))?;
+    }
+    Ok(())
+}
+
 fn restore_main_window(app: &tauri::AppHandle) {
     #[cfg(target_os = "macos")]
     let _ = app.show();
@@ -293,6 +324,14 @@ async fn desktop_hook_preview(
 }
 
 #[tauri::command]
+async fn desktop_notification_history(
+    window: tauri::WebviewWindow,
+    service: tauri::State<'_, DesktopService>,
+) -> Result<Vec<Value>> {
+    run_blocking(window, service, |service| service.notification_history()).await
+}
+
+#[tauri::command]
 async fn desktop_watch_start(
     window: tauri::WebviewWindow,
     service: tauri::State<'_, DesktopService>,
@@ -377,6 +416,7 @@ pub fn run() {
             desktop_hook_status,
             desktop_hook_action,
             desktop_hook_preview,
+            desktop_notification_history,
             desktop_watch_start,
             desktop_watch_stop,
             desktop_notification_test,
@@ -385,6 +425,10 @@ pub fn run() {
             desktop_open,
         ])
         .setup(move |app| {
+            #[cfg(windows)]
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = fit_main_window(&win);
+            }
             let runtime = DesktopService::system()?;
             app.manage(runtime.clone());
             let launch_state = LaunchState {
@@ -464,6 +508,17 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            #[cfg(windows)]
+            if window.label() == "main"
+                && matches!(event, tauri::WindowEvent::ScaleFactorChanged { .. })
+            {
+                // Read the new monitor after Windows applies its suggested bounds.
+                if let Some(win) = window.app_handle().get_webview_window("main") {
+                    tauri::async_runtime::spawn_blocking(move || {
+                        let _ = fit_main_window(&win);
+                    });
+                }
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
 

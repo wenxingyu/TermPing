@@ -1,9 +1,10 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { AppConfig, SourceKey, ChannelKey } from '@/lib/types';
-import { SOURCES, CHANNELS } from '@/lib/types';
+import { CHANNELS, SOURCES, type AppConfig, type SourceKey } from '@/lib/types';
 import Panel from './ui/Panel';
 import Switch from './ui/Switch';
 import SourceLogo from './ui/SourceLogo';
+import Dialog from './ui/Dialog';
 
 interface Props {
   config: AppConfig;
@@ -12,130 +13,124 @@ interface Props {
 
 export default function SourcesPanel({ config, onUpdate }: Props) {
   const { t } = useTranslation();
-
-  const toggleSource = (key: SourceKey) => {
-    onUpdate((c) => ({
-      ...c,
-      sources: {
-        ...c.sources,
-        [key]: { ...c.sources[key], enabled: !c.sources[key].enabled },
-      },
-    }));
-  };
-
-  const setThreshold = (key: SourceKey, val: number) => {
-    onUpdate((c) => ({
-      ...c,
-      sources: {
-        ...c.sources,
-        [key]: { ...c.sources[key], minDurationMinutes: val },
-      },
-    }));
-  };
-
-  const toggleSourceChannel = (source: SourceKey, channel: ChannelKey) => {
-    onUpdate((c) => ({
-      ...c,
-      sources: {
-        ...c.sources,
-        [source]: {
-          ...c.sources[source],
-          channels: {
-            ...c.sources[source].channels,
-            [channel]: !c.sources[source].channels[channel],
-          },
-        },
-      },
-    }));
-  };
-
-  const toggleClaudeOnlyInteractive = () => {
-    onUpdate((c) => ({
-      ...c,
-      sources: {
-        ...c.sources,
-        claude: {
-          ...c.sources.claude,
-          onlyInteractive: c.sources.claude.onlyInteractive === false,
-        },
-      },
-    }));
-  };
+  const [editing, setEditing] = useState<SourceKey>();
+  const tool = SOURCES.find((src) => src.key === editing);
+  const item = editing && config.sources[editing];
+  type Settings = AppConfig['sources'][string];
+  function change(key: SourceKey, patch: (s: Settings) => Partial<Settings>) {
+    onUpdate((c) => ({ ...c, sources: { ...c.sources, [key]: { ...c.sources[key], ...patch(c.sources[key]) } } }));
+  }
 
   return (
     <Panel title={t('section.sources.title')} subtitle={t('section.sources.sub')}>
-      <div className="flex flex-col gap-4">
-        {SOURCES.map((src) => {
-          const s = config.sources[src.key];
-          if (!s) return null;
-          return (
-            <div
-              key={src.key}
-              className={`surface-card p-4 ${s.enabled ? '' : 'opacity-45'}`}
-            >
-              {/* Header */}
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <div className="mt-3 flex items-center gap-2 font-serif text-[24px] leading-none">
-                    <SourceLogo source={src} />
-                    {t(src.titleKey)}
-                  </div>
-                  <div className="mt-2 text-[13px] text-muted leading-relaxed">{t(src.descKey)}</div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <div className="surface-card-soft flex items-center gap-2 px-3 py-2.5">
-                    <label className="text-[11px] uppercase tracking-[0.16em] text-muted whitespace-nowrap">{t('sources.threshold')}</label>
-                    <input
-                      type="number"
-                      min={0}
-                      step={1}
-                      value={s.minDurationMinutes}
-                      onChange={(e) => setThreshold(src.key, Number(e.target.value))}
-                      className="w-16 rounded-2xl border border-white/[0.10] bg-black/20 px-2 py-2 text-center text-[13px] text-[var(--text)] outline-none"
-                    />
-                  </div>
-                  <Switch label={t(src.titleKey)} checked={s.enabled} onChange={() => toggleSource(src.key)} />
-                </div>
-              </div>
-
-              {src.key === 'claude' && (
-                <div className="mt-4 flex items-center justify-between gap-4 border-t border-white/[0.08] pt-4">
-                  <div className="min-w-0">
-                    <div className="text-[13px] text-[rgba(232,239,255,0.9)]">{t('sources.claude.onlyInteractive')}</div>
-                    <div className="mt-1 text-[12px] leading-relaxed text-muted">{t('sources.claude.onlyInteractive.desc')}</div>
-                  </div>
-                  <Switch
-                    checked={s.onlyInteractive !== false}
-                    onChange={toggleClaudeOnlyInteractive}
-                    disabled={!s.enabled}
-                  />
-                </div>
-              )}
-
-              {/* Channel grid */}
-              <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-3">
-                {CHANNELS.map((ch) => {
-                  const active = s.channels[ch.key] ?? false;
-                  const globallyEnabled = config.channels[ch.key]?.enabled ?? false;
-                  return (
-                    <div
-                      key={ch.key}
-                      className="surface-card-soft flex items-center justify-between gap-2.5 px-3 py-3"
-                    >
-                      <span className="text-[12px] text-[rgba(232,239,255,0.88)]">{t(ch.titleKey)}</span>
-                      <Switch
-                        checked={active}
-                        onChange={() => toggleSourceChannel(src.key, ch.key)}
-                        disabled={!s.enabled || (src.key !== 'zcode' && !globallyEnabled)}
-                      />
+      <div className="table-wrap source-list">
+        <table>
+          <thead>
+            <tr>
+              {['source', 'threshold', 'delivery', 'enabled', 'action'].map((k) => (
+                <th key={k}>{t('overview.' + k)}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {SOURCES.map((src) => {
+              const s = config.sources[src.key];
+              if (!s) return null;
+              const channels = CHANNELS.filter((c) => s.channels[c.key] && config.channels[c.key]?.enabled);
+              return (
+                <tr key={src.key}>
+                  <td>
+                    <div className="flex gap-2 items-center">
+                      <SourceLogo source={src} />
+                      {t(src.titleKey)}
                     </div>
-                  );
-                })}
-              </div>
-            </div>
-          );
-        })}
+                  </td>
+                  <td>{t('overview.minutes', { count: s.minDurationMinutes })}</td>
+                  <td>
+                    <div className="tags">
+                      {channels.map((c) => (
+                        <span key={c.key}>{t(c.titleKey)}</span>
+                      ))}
+                      {!channels.length && '—'}
+                    </div>
+                  </td>
+                  <td>
+                    <Switch
+                      label={t(src.titleKey)}
+                      checked={s.enabled}
+                      onChange={() => change(src.key, (v) => ({ enabled: !v.enabled }))}
+                    />
+                  </td>
+                  <td>
+                    <button className="link" onClick={() => setEditing(src.key)}>
+                      {t('overview.configure')}
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
+      {editing && item && tool && (
+        <Dialog title={t(tool.titleKey)} close={() => setEditing(undefined)}>
+          <h2 className="flex gap-2 items-center">
+            <SourceLogo source={tool} />
+            {t(tool.titleKey)}
+          </h2>
+          <p className="note">{t(tool.descKey)}</p>
+          <label className="setting-row">
+            {t('sources.threshold')}
+            <input
+              className="ml-auto w-24"
+              type="number"
+              min={0}
+              step={1}
+              value={item.minDurationMinutes}
+              onChange={(e) => {
+                const value = Math.max(0, Number(e.target.value));
+                change(editing, () => ({ minDurationMinutes: value }));
+              }}
+            />
+          </label>
+          {editing === 'claude' && (
+            <div className="setting-row">
+              <div className="flex-1">
+                {t('sources.claude.onlyInteractive')}
+                <small>{t('sources.claude.onlyInteractive.desc')}</small>
+              </div>
+              <Switch
+                label={t('sources.claude.onlyInteractive')}
+                checked={item.onlyInteractive !== false}
+                disabled={!item.enabled}
+                onChange={() => change(editing, (s) => ({ onlyInteractive: s.onlyInteractive === false }))}
+              />
+            </div>
+          )}
+          {CHANNELS.map((ch) => {
+            const enabled = config.channels[ch.key]?.enabled;
+            return (
+              <div key={ch.key} className="setting-row">
+                <span className="flex-1">{t(ch.titleKey)}</span>
+                {!enabled && <small>{t('overview.off')}</small>}
+                <Switch
+                  label={t(ch.titleKey)}
+                  checked={!!item.channels[ch.key]}
+                  disabled={!item.enabled || (editing !== 'zcode' && !enabled)}
+                  onChange={() =>
+                    change(editing, (s) => ({ channels: { ...s.channels, [ch.key]: !s.channels[ch.key] } }))
+                  }
+                />
+              </div>
+            );
+          })}
+          <div className="actions">
+            <button className="btn primary" onClick={() => setEditing(undefined)}>
+              {t('overview.done')}
+            </button>
+          </div>
+        </Dialog>
+      )}
     </Panel>
   );
 }

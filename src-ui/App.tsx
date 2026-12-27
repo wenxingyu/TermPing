@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { listen } from '@tauri-apps/api/event';
 import { useUpdateCheck } from '@/hooks/useUpdateCheck';
+import { isTheme, readTheme, type ThemeMode } from '@/lib/theme';
 import { useConfig } from '@/hooks/useConfig';
 import { useWatch } from '@/hooks/useWatch';
 import { useHooks } from '@/hooks/useHooks';
@@ -10,14 +11,14 @@ import { desktopInvoke, envStatus as readEnvStatus, openTarget } from '@/lib/des
 import { sendNativeDesktopNotification, type NativeNotificationPayload } from '@/lib/native-notification';
 import { hideToTray, quitDesktop, revealMainWindow } from '@/lib/window';
 import type { EnvSetupStatus } from '@/lib/types';
-import Sidebar from '@/components/Sidebar';
+import Overview from '@/components/Overview';
+import { PageContext } from '@/components/ui/Panel';
+import Sidebar, { pageIcons } from '@/components/Sidebar';
 import ChannelsPanel from '@/components/ChannelsPanel';
-import SoundPanel from '@/components/SoundPanel';
 import SourcesPanel from '@/components/SourcesPanel';
 import ThirdPartyPanel from '@/components/ThirdPartyPanel';
 import WatchPanel from '@/components/WatchPanel';
 import HooksPanel from '@/components/HooksPanel';
-import TestPanel from '@/components/TestPanel';
 import SummaryPanel from '@/components/SummaryPanel';
 import AdvancedPanel from '@/components/AdvancedPanel';
 import AboutProjectPanel from '@/components/AboutProjectPanel';
@@ -34,18 +35,30 @@ export default function App() {
   const release = useUpdateCheck(VERSION);
   const { config, load, save, update, loading, error, saveError, setConfig, flush } = useConfig();
   const watch = useWatch();
+  const changeTheme = useCallback((desktopTheme: ThemeMode) => {
+    update(c => ({ ...c, ui: { ...c.ui, desktopTheme } }));
+    void flush();
+  }, [update, flush]);
+
+  // Older builds kept the desktop preference only in WebView storage.
+  useEffect(() => {
+    if (!config || isTheme(config.ui.desktopTheme)) return;
+    const cached = readTheme(isTheme(config.ui.theme) ? config.ui.theme : 'system');
+    if (cached !== 'system' || isTheme(config.ui.theme)) changeTheme(cached);
+  }, [config, changeTheme]);
   const hooks = useHooks();
   const [selectedPanel, setSelectedPanel] = useState<string | null>(() => {
     try {
-      if (localStorage.getItem(QUICK_START_DISMISSED_KEY) === 'true') return 'notifications';
+      if (localStorage.getItem(QUICK_START_DISMISSED_KEY) === 'true') return 'overview';
     } catch {}
     return null;
   });
   const showUserGuide = config?.ui.showUserGuide !== false;
   const requestedPanel = selectedPanel ?? 'guide';
-  const activePanel = requestedPanel === 'guide' && !showUserGuide ? 'notifications' : requestedPanel;
-  const guideReturnPanel = useRef('notifications');
+  const activePanel = requestedPanel === 'guide' && !showUserGuide ? 'overview' : requestedPanel;
+  const guideReturnPanel = useRef('overview');
   const [quickStartFocus, setQuickStartFocus] = useState<string | null>(null);
+  const [showTest, setShowTest] = useState(false);
   const [showCloseDialog, setShowCloseDialog] = useState(false);
   const [startupStatus, setStartupStatus] = useState<StartupStatus | null>(null);
   const [envStatus, setEnvStatus] = useState<EnvSetupStatus | null>(null);
@@ -54,7 +67,6 @@ export default function App() {
   const [autostartBusy, setAutostartBusy] = useState(false);
   const didAutoStartWatchRef = useRef(false);
   const closeDialogOpenRef = useRef(false);
-  const watchSources = 'all';
 
   const checkEnvStatus = useCallback(async () => {
     try {
@@ -202,6 +214,7 @@ export default function App() {
     const unlistenPromise = listen('app-close-requested', () => {
       if (cancelled) return;
       if (closeDialogOpenRef.current) return;
+      document.querySelector<HTMLDialogElement>('dialog[open]')?.dispatchEvent(new Event('cancel'));
       setShowCloseDialog(true);
     });
 
@@ -215,14 +228,9 @@ export default function App() {
   useEffect(() => {
     if (config && !watch.running && !didAutoStartWatchRef.current) {
       didAutoStartWatchRef.current = true;
-      watch.start({
-        sources: watchSources,
-        intervalMs: 1000,
-        geminiQuietMs: 3000,
-        claudeQuietMs: 60000,
-      });
+      void watch.start();
     }
-  }, [config, watch.running, watchSources]);  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [config, watch.running, watch.start]);
 
   const handleDismissHooksBanner = useCallback(() => {
     setShowHooksBanner(false);
@@ -282,7 +290,8 @@ export default function App() {
   };
 
   const navigateFromQuickStart = (target: 'integrations' | 'sources' | 'test') => {
-    navigateToPanel(target === 'test' ? 'integrations' : target);
+    setShowTest(target === 'test');
+    navigateToPanel(target === 'test' ? 'overview' : target);
     setQuickStartFocus(target === 'test' ? 'notification-test' : 'main-content');
   };
 
@@ -330,23 +339,12 @@ export default function App() {
         version={VERSION}
         hasUpdate={release.hasUpdate}
         language={config.ui.language}
+        theme={isTheme(config.ui.desktopTheme) ? config.ui.desktopTheme : readTheme(isTheme(config.ui.theme) ? config.ui.theme : 'system')}
+        onThemeChange={changeTheme}
         onLanguageChange={handleLanguageChange}
-        watchRunning={watch.running}
-        onWatchToggle={() => {
-          if (watch.running) {
-            watch.stop();
-          } else {
-            watch.start({
-              sources: watchSources,
-              intervalMs: 1000,
-              geminiQuietMs: 3000,
-              claudeQuietMs: 60000,
-            });
-          }
-        }}
       />
       <main id="main-content" tabIndex={-1} key={activePanel} className="content-shell scroll-smooth">
-        {activePanel !== 'guide' && showEnvBanner && envStatus && (
+        {(activePanel === 'notifications' || activePanel === 'system') && showEnvBanner && envStatus && (
           <div
             className={`content-banner mx-4 mt-4 flex items-start gap-3 rounded-xl border px-4 py-3 text-sm ${
               envStatus.status === 'loaded'
@@ -399,13 +397,13 @@ export default function App() {
             >✕</button>
           </div>
         )}
-        {activePanel !== 'guide' && showHooksBanner && (
+        {(activePanel === 'integrations' || activePanel === 'watch') && showHooksBanner && (
           <div className="content-banner mx-4 mt-4 flex items-start gap-3 rounded-xl border border-yellow-500/30 bg-yellow-500/10 px-4 py-3 text-sm">
             <span className="mt-0.5 text-yellow-400">⚠</span>
             <span className="flex-1 text-yellow-200/90">
               {(config.ui.language || 'zh-CN').toLowerCase().startsWith('en')
                 ? `${(showHooksBanner as string[]).join(', ')} hook${(showHooksBanner as string[]).length > 1 ? 's are' : ' is'} not installed. Without hooks, notifications rely on watch polling and may not fire at the right time. Go to Integrations → Hooks to install.`
-                : `${(showHooksBanner as string[]).join('、')} 的 hook 未安装。未安装时将回退到 watch 轮询，可能会出现提醒时机不够及时、与实际完成状态存在偏差的问题。请前往「集成 → Hooks」安装。`}
+                : `${(showHooksBanner as string[]).join('、')} 的 hook 未安装。未安装时将回退到 watch 轮询，可能会出现提醒时机不够及时、与实际完成状态存在偏差的问题。请前往「工具集成」安装。`}
             </span>
             <button
               onClick={handleDismissHooksBanner}
@@ -423,51 +421,56 @@ export default function App() {
           </div>
         )}
         <div className={activePanel === 'guide' ? 'content-inner quick-start-layout' : 'content-inner'}>
-          {activePanel === 'guide' && (
-            <QuickStartCard
-              firstRun={selectedPanel === null}
-              onNavigate={navigateFromQuickStart}
-              onDismiss={dismissQuickStart}
-            />
-          )}
-          {activePanel === 'notifications' && (
-            <>
-              <ChannelsPanel config={config} onUpdate={update} />
-              <SoundPanel config={config} onUpdate={update} onFlush={flush} />
-            </>
-          )}
-          {activePanel === 'sources' && (
-            <SourcesPanel config={config} onUpdate={update} />
-          )}
-          {activePanel === 'integrations' && (
-            <>
+          <PageContext.Provider value={{
+            Icon: pageIcons[activePanel as keyof typeof pageIcons],
+            running: watch.running,
+            toggle: () => void (watch.running ? watch.stop() : watch.start()),
+          }}>
+            {activePanel === 'overview' && (
+              <Overview config={config} navigate={navigateToPanel} showTest={showTest} setShowTest={setShowTest} flush={flush}/>
+            )}
+            {activePanel === 'guide' && (
+              <QuickStartCard
+                firstRun={selectedPanel === null}
+                onNavigate={navigateFromQuickStart}
+                onDismiss={dismissQuickStart}
+              />
+            )}
+            {activePanel === 'notifications' && (
+              <ChannelsPanel config={config} onUpdate={update} onFlush={flush} navigate={navigateToPanel} />
+            )}
+            {activePanel === 'sources' && (
+              <SourcesPanel config={config} onUpdate={update} />
+            )}
+            {activePanel === 'integrations' && (
               <HooksPanel config={config} onUpdate={update} hooks={hooks} onHooksStatusChange={(uninstalled) => {
-                setShowHooksBanner(uninstalled.length > 0 ? uninstalled : false);
-              }} />
+                  setShowHooksBanner(uninstalled.length > 0 ? uninstalled : false);
+                }} />
+            )}
+            {activePanel === 'watch' && (
               <WatchPanel config={config} onUpdate={update} watch={watch} />
-              <TestPanel />
-            </>
-          )}
-          {activePanel === 'third-party' && (
-            <ThirdPartyPanel config={config} onSave={save} />
-          )}
-          {activePanel === 'summary' && (
-            <SummaryPanel config={config} onUpdate={update} onFlush={flush} />
-          )}
-          {activePanel === 'system' && (
-            <AdvancedPanel
-              config={config}
-              onUpdate={update}
-              autostartEnabled={startupStatus?.autostartEnabled ?? config.ui.autostart}
-              autostartSupported={startupStatus?.autostartSupported ?? false}
-              autostartBusy={autostartBusy}
-              autostartError={startupStatus?.autostartError || ''}
-              onAutostartChange={handleAutostartChange}
-            />
-          )}
-          {activePanel === 'about-project' && (
-            <AboutProjectPanel currentVersion={VERSION} updateState={release.updateState} runUpdateCheck={release.runUpdateCheck} />
-          )}
+            )}
+            {activePanel === 'third-party' && (
+              <ThirdPartyPanel config={config} onSave={save} />
+            )}
+            {activePanel === 'summary' && (
+              <SummaryPanel config={config} onUpdate={update} onFlush={flush} />
+            )}
+            {activePanel === 'system' && (
+              <AdvancedPanel
+                config={config}
+                onUpdate={update}
+                autostartEnabled={startupStatus?.autostartEnabled ?? config.ui.autostart}
+                autostartSupported={startupStatus?.autostartSupported ?? false}
+                autostartBusy={autostartBusy}
+                autostartError={startupStatus?.autostartError || ''}
+                onAutostartChange={handleAutostartChange}
+              />
+            )}
+            {activePanel === 'about-project' && (
+              <AboutProjectPanel currentVersion={VERSION} updateState={release.updateState} runUpdateCheck={release.runUpdateCheck} />
+            )}
+          </PageContext.Provider>
         </div>
       </main>
       {showCloseDialog && (

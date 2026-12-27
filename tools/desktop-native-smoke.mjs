@@ -163,11 +163,11 @@ try {
   await until(() => windowState(first.pid).startsWith('visible'),'single-instance restores original window');
   events.push('CLI configuration controls native close-to-tray and a second launch restores the original window');
 
-  const openedIntegrations = await until(
-    () => clickNative(first.pid,'03 Integrations') || clickNative(first.pid,'Integrations'),
-    'native Integrations page',
+  const openedTest = await until(
+    () => clickNative(first.pid,'Test notification'),
+    'native Test notification dialog',
   ).catch(() => false);
-  if (openedIntegrations && await until(() => clickNative(first.pid,'Send'), 'native Test panel button').catch(() => false)) {
+  if (openedTest && await until(() => clickNative(first.pid,'Send'), 'native Test panel button').catch(() => false)) {
     await until(() => requests.some((body) => body.includes('Test notification')), 'native WebView2 test delivery');
     events.push('WebView2 Test button delivered to the mock HTTP channel without Node on PATH');
   } else {

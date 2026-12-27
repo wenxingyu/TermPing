@@ -6,14 +6,14 @@
     <meta name="color-scheme" content="dark light" />
     <script>
       try {
-        const mode = localStorage.getItem('ai-notify-theme');
+        const mode = localStorage.getItem('termping-theme');
         const theme = mode === 'light' || mode === 'dark' ? mode : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
         document.documentElement.dataset.theme = theme;
         document.documentElement.style.colorScheme = theme;
       } catch {}
     </script>
     <style>
-      html[data-theme="light"], html[data-theme="light"] body, html[data-theme="light"] #boot { background: #f4f6fc; color: #1d2b43; }
+      html[data-theme="light"], html[data-theme="light"] body, html[data-theme="light"] #boot { background: #fff; color: #101b39; }
       html[data-theme="light"] .boot-card { background: #fff; box-shadow: 0 16px 48px #20335218; }
       html[data-theme="light"] .boot-kicker, html[data-theme="light"] .boot-subtitle { color: #596980; }
     </style>
@@ -23,7 +23,7 @@
         margin: 0;
         width: 100%;
         height: 100%;
-        background: #0b1022;
+        background: #111827;
         color: #eaf0ff;
       }
       body { overflow: hidden; font-family: "Aptos", "Segoe UI Variable Text", "Segoe UI", sans-serif; }
@@ -32,15 +32,12 @@
         inset: 0;
         display: grid;
         place-items: center;
-        background:
-          radial-gradient(960px 540px at 0% 0%, rgba(110, 123, 255, 0.18), transparent 56%),
-          radial-gradient(900px 480px at 100% 0%, rgba(58, 108, 255, 0.14), transparent 54%),
-          linear-gradient(180deg, #07101d 0%, #0c1628 52%, #08111e 100%);
+        background: #111827;
       }
       .boot-card {
         width: min(420px, calc(100vw - 40px));
         padding: 24px 24px 20px;
-        border-radius: 24px;
+        border-radius: 12px;
         border: 1px solid rgba(190, 210, 255, 0.12);
         background: linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.024));
         box-shadow: 0 24px 70px rgba(1, 8, 24, 0.44);
@@ -78,7 +75,7 @@
         inset: 0;
         width: 38%;
         border-radius: inherit;
-        background: linear-gradient(90deg, rgba(110, 123, 255, 0.88), rgba(58, 108, 255, 0.96));
+        background: linear-gradient(90deg, #2188ff, rgba(58, 108, 255, 0.96));
         animation: boot-slide 1.15s ease-in-out infinite;
       }
       @keyframes boot-slide {

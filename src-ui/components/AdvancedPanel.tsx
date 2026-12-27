@@ -34,7 +34,7 @@ export default function AdvancedPanel({
 
   return (
     <Panel title={t('section.advanced.title')} subtitle={t('section.advanced.sub')}>
-      <div className="space-y-4">
+      <div className="preferences space-y-4">
         {/* Feishu card format */}
         <div className="surface-card-soft p-4">
           <label className="flex items-start gap-3 cursor-pointer">
@@ -128,7 +128,7 @@ export default function AdvancedPanel({
             </div>
           </div>
 
-          <div className="space-y-2">
+          {/Mac/i.test(navigator.userAgent) && <div className="space-y-2">
             <label className="flex items-start gap-3 cursor-pointer">
               <input
                 type="checkbox"
@@ -147,7 +147,7 @@ export default function AdvancedPanel({
             <div className="pl-[30px] text-xs text-muted leading-relaxed">
               {t('advanced.hideDockIconHint')}
             </div>
-          </div>
+          </div>}
         </div>
 
         {/Windows/i.test(navigator.userAgent) && (

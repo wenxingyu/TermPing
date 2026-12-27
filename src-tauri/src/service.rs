@@ -153,6 +153,8 @@ struct DesktopState {
     session: String,
     watch: Mutex<WatchSession>,
     config_revision: Mutex<Option<String>>,
+    #[cfg(windows)]
+    popup_theme: Mutex<Option<String>>,
     notifications_ready: AtomicBool,
 }
 
@@ -173,6 +175,8 @@ impl DesktopService {
             session: format!("desktop-{}-{}", std::process::id(), now_ms()),
             watch: Mutex::new(WatchSession::default()),
             config_revision: Mutex::new(None),
+            #[cfg(windows)]
+            popup_theme: Mutex::new(None),
             notifications_ready: AtomicBool::new(false),
         }))
     }
@@ -229,6 +233,8 @@ impl DesktopService {
         .map_err(DesktopError::io)?;
         Ok(match edit {
             Edit::Saved(snapshot) => {
+                #[cfg(windows)]
+                self.sync_popup_theme(&snapshot);
                 let _ = profile.request("ReloadConfig", Value::Null);
                 ConfigWrite {
                     status: "saved",
@@ -242,6 +248,20 @@ impl DesktopService {
         })
     }
 
+    #[cfg(windows)]
+    fn sync_popup_theme(&self, snapshot: &Snapshot) {
+        let ui = &snapshot.config["ui"];
+        let mode = ui["desktopTheme"]
+            .as_str()
+            .or_else(|| ui["theme"].as_str())
+            .unwrap_or("system");
+        let mut previous = self.0.popup_theme.lock().expect("popup theme");
+        if previous.as_deref() != Some(mode) {
+            notify_channels::sync_popup_theme(mode);
+            *previous = Some(mode.to_owned());
+        }
+    }
+
     pub fn config_change(&self) -> Option<String> {
         let snapshot = self.config().ok()?;
         let mut last = self
@@ -252,6 +272,8 @@ impl DesktopService {
         if last.as_ref() == Some(&snapshot.revision) {
             return None;
         }
+        #[cfg(windows)]
+        self.sync_popup_theme(&snapshot);
         let replaced = last.replace(snapshot.revision.clone()).is_some();
         if replaced {
             let _ = self.profile().request("ReloadConfig", Value::Null);
@@ -554,6 +576,11 @@ impl DesktopService {
         };
         successful(reply).map_err(DesktopError::io)?;
         Ok(())
+    }
+
+    pub fn notification_history(&self) -> Result<Vec<Value>> {
+        notify_daemon::history::recent(&self.0.paths.data_dir.join("daemon"))
+            .map_err(DesktopError::io)
     }
 
     pub fn notification_test(&self, request: NotifyTest) -> Result<TestResult> {
@@ -888,6 +915,12 @@ mod tests {
             .unwrap();
         assert!(result.output.contains("OK webhook"), "{}", result.output);
         responder.join().unwrap();
+        let history = sandbox.1.notification_history().unwrap();
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0]["test"], true);
+        assert_eq!(history[0]["duration"], 120000);
+        assert_eq!(history[0]["results"][0]["channel"], "webhook");
+        assert!(!history[0].to_string().contains("desktop fixture"));
     }
 
     #[test]

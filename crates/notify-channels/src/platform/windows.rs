@@ -1,6 +1,6 @@
 mod popup;
 
-pub use popup::run_windows_popup;
+pub use popup::{run_windows_popup, sync_popup_theme};
 
 use super::{DesktopCard, Problem};
 use notify_config::{Environment, Settings};
@@ -72,7 +72,6 @@ pub(super) fn persistent_popup(
     card: &DesktopCard,
     note: &Notification,
     settings: &Settings,
-    dark: bool,
     focus: Option<FocusRequest>,
 ) -> Result<(), Problem> {
     let target = focus.and_then(|focus| {
@@ -91,6 +90,13 @@ pub(super) fn persistent_popup(
         NotificationKind::Confirm => desktop.confirm_seconds,
         NotificationKind::Error => desktop.error_seconds,
     };
+    let ui = &settings.value()["ui"];
+    let mode = ui["desktopTheme"].as_str().or_else(|| ui["theme"].as_str());
+    let dark = match mode {
+        Some("dark") => true,
+        Some("light") => false,
+        _ => dark_theme(),
+    };
     let notice = popup::Notice {
         protocol: popup::PROTOCOL,
         card,
@@ -102,6 +108,7 @@ pub(super) fn persistent_popup(
             && matches!(note.source.as_str(), "claude" | "codex"))
         .then(|| format!("{}:{}", note.source, note.session_id)),
         timestamp: note.timestamp,
+        follow_system: !matches!(mode, Some("dark" | "light")),
         dark,
         target,
     };

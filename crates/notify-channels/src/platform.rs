@@ -21,7 +21,7 @@ pub(super) use card::DesktopCard;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub use windows::run_windows_popup;
+pub use windows::{run_windows_popup, sync_popup_theme};
 
 pub(super) fn available(channel: &str, env: &Environment) -> bool {
     if cfg!(any(windows, target_os = "macos")) || wsl(env) {
@@ -156,12 +156,7 @@ fn desktop(
         let _ = bridge;
         let card = DesktopCard::for_windows(note, settings);
         let focus = windows::FocusRequest::from_settings(settings, env, note.cwd.as_deref());
-        let dark = match settings.ui().theme.as_deref() {
-            Some("dark") => true,
-            Some("light") => false,
-            _ => windows::dark_theme(),
-        };
-        windows::persistent_popup(&card, note, settings, dark, focus)
+        windows::persistent_popup(&card, note, settings, focus)
     }
     #[cfg(not(windows))]
     {

@@ -20,7 +20,11 @@ termping hooks preview --target codex
 termping hooks install --target codex
 ```
 
-Open Channels in the desktop app to configure and test a destination. For watching existing session files, use `termping watch --sources codex`. To enable persistent queuing, run `termping daemon start`. On Windows, the executable is `termping.exe`.
+Set up a destination in Channels, choose a tool and threshold in Sources, then select Test notification in Overview. Leave credential fields blank to use .env. Credentials entered in the form are saved in plain text in settings.json.
+
+Overview shows up to 500 deliveries from the last 24 hours. Select a row to inspect individual channel results. The local `daemon/history.sqlite3` file stores delivery metadata such as source, event type, time, duration, and channel status. It excludes task content and credentials. Each new record triggers cleanup of expired rows.
+
+For watching existing session files, use `termping watch --sources codex`. To enable persistent queuing, run `termping daemon start`. On Windows, the executable is `termping.exe`.
 
 ## Build and verify
 

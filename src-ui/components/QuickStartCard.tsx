@@ -1,3 +1,4 @@
+import { BookOpen } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 const steps = [
@@ -32,6 +33,7 @@ export default function QuickStartCard({ firstRun, onNavigate, onDismiss }: Quic
   return (
     <section id="quick-start" aria-labelledby="quick-start-title" className="panel-shell quick-start-panel">
       <div className="panel-head">
+        <div className="tile"><BookOpen size={25}/></div>
         <div className="min-w-0">
           <h2 id="quick-start-title" tabIndex={-1} className="panel-title quick-start-title">{t('quickStart.title')}</h2>
           <p className="panel-subtitle">{t('quickStart.description')}</p>
@@ -39,7 +41,7 @@ export default function QuickStartCard({ firstRun, onNavigate, onDismiss }: Quic
       </div>
 
       <ol className="grid gap-2.5">
-        {steps.map((step) => (
+        {steps.map((step, index) => (
           <li key={step.target}>
             <button
               type="button"
@@ -48,7 +50,8 @@ export default function QuickStartCard({ firstRun, onNavigate, onDismiss }: Quic
               aria-describedby={`quick-start-${step.target}-description`}
               className={`surface-card-soft flex min-h-[72px] w-full items-center justify-between gap-4 px-4 py-3 text-left transition-colors hover:border-[var(--accent)] ${focusStyle}`}
             >
-              <span className="min-w-0">
+              <span className="tile" aria-hidden="true">0{index + 1}</span>
+              <span className="min-w-0 flex-1">
                 <span id={`quick-start-${step.target}-title`} className="block text-sm font-semibold">{t(step.title)}</span>
                 <span id={`quick-start-${step.target}-description`} className="mt-1 block text-[13px] leading-relaxed text-muted">
                   {t(step.description)}

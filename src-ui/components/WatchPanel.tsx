@@ -5,18 +5,7 @@ import type { AppConfig } from '@/lib/types';
 import { hookStatus, openTarget } from '@/lib/desktop';
 import Panel from './ui/Panel';
 
-interface WatchState {
-  running: boolean;
-  logs: string[];
-  start: (opts: {
-    sources?: string;
-    intervalMs?: number;
-    geminiQuietMs?: number;
-    claudeQuietMs?: number;
-  }) => Promise<void>;
-  stop: () => Promise<void>;
-  clearLogs: () => void;
-}
+type WatchState = ReturnType<typeof import('@/hooks/useWatch').useWatch>;
 
 interface Props {
   config: AppConfig;
@@ -30,13 +19,12 @@ export default function WatchPanel({ config, onUpdate, watch }: Props) {
   const [openingLog, setOpeningLog] = useState(false);
   const [checkingHooks, setCheckingHooks] = useState(false);
   const checkboxClass = 'check-toggle mt-0.5';
-  const watchSources = 'all';
   const isEn = (config.ui.language || 'zh-CN').toLowerCase().startsWith('en');
-  const sourceItems = [
-    { label: 'Claude', active: true },
-    { label: 'Codex', active: true },
-    { label: 'Gemini', active: true },
-  ];
+  const timings = [
+    ['intervalMs', 'watch.polling', 500, 86400000],
+    ['claudeQuietMs', 'watch.claudeDebounce', 1000, 300000],
+    ['geminiQuietMs', 'watch.debounce', 500, 300000],
+  ] as const;
 
   useEffect(() => {
     if (logRef.current) {
@@ -84,12 +72,7 @@ export default function WatchPanel({ config, onUpdate, watch }: Props) {
     const shouldContinue = await checkHooksBeforeStart();
     if (!shouldContinue) return;
 
-    await watch.start({
-      sources: watchSources,
-      intervalMs: 1000,
-      geminiQuietMs: 3000,
-      claudeQuietMs: 60000,
-    });
+    await watch.start();
   }
 
   async function handleOpenWatchLog() {
@@ -114,67 +97,38 @@ export default function WatchPanel({ config, onUpdate, watch }: Props) {
     }
   }
 
-  const badge = (
-    <div className={`status-pill ${watch.running ? 'is-on' : ''}`}>
-      {watch.running ? t('watch.status.running') : t('watch.status.stopped')}
-    </div>
-  );
-
   return (
-    <Panel title={t('section.watch.title')} subtitle={t('section.watch.sub')} badge={badge}>
+    <Panel title={t('section.watch.title')} subtitle={t('section.watch.sub')}>
       <div className="grid grid-cols-2 gap-3">
         {/* Left: controls */}
-        <div
-          className="surface-card p-4 flex flex-col min-h-[320px]"
-        >
-          {/* Source scope */}
-          <div className="flex items-center gap-2.5 flex-wrap">
-            {sourceItems.map((item) => (
-              <span
-                key={item.label}
-                className={`inline-flex items-center rounded-full border px-3 py-2 text-xs tracking-[0.08em] uppercase ${
-                  item.active
-                    ? 'border-[rgba(110,123,255,0.28)] bg-[rgba(110,123,255,0.12)] text-[rgba(232,239,255,0.96)]'
-                    : 'border-white/[0.10] bg-black/[0.12] text-muted'
-                }`}
-              >
-                {item.label}
-              </span>
+        <div className="surface-card p-4 flex flex-col min-h-[320px]">
+          <div className="tags">
+            {['Claude', 'Codex', 'Gemini'].map((name) => (
+              <span key={name}>{name}</span>
             ))}
           </div>
-
-          {/* Numeric controls */}
-          <div className="mt-2.5 space-y-2">
-            <div className="flex items-center gap-2.5">
-              <label className="text-sm">{t('watch.polling')}</label>
-              <input
-                type="number"
-                min={500}
-                step={100}
-                defaultValue={1000}
-                className="w-24 px-2 py-1.5 rounded-xl border border-white/[0.16] bg-[rgba(6,10,24,0.55)] text-[var(--text)] outline-none text-sm"
-              />
-            </div>
-            <div className="flex items-center gap-2.5">
-              <label className="text-sm">{t('watch.claudeDebounce')}</label>
-              <input
-                type="number"
-                min={1000}
-                step={1000}
-                defaultValue={60000}
-                className="w-24 px-2 py-1.5 rounded-xl border border-white/[0.16] bg-[rgba(6,10,24,0.55)] text-[var(--text)] outline-none text-sm"
-              />
-            </div>
-            <div className="flex items-center gap-2.5">
-              <label className="text-sm">{t('watch.debounce')}</label>
-              <input
-                type="number"
-                min={500}
-                step={100}
-                defaultValue={3000}
-                className="w-24 px-2 py-1.5 rounded-xl border border-white/[0.16] bg-[rgba(6,10,24,0.55)] text-[var(--text)] outline-none text-sm"
-              />
-            </div>
+          <div className="watch-options">
+            {timings.map(([key, label, min, max]) => (
+              <label key={key}>
+                {t(label)}
+                <input
+                  type="number"
+                  min={min}
+                  max={max}
+                  step={100}
+                  className="w-28"
+                  defaultValue={watch.options[key]}
+                  onBlur={(event) => {
+                    const input = event.currentTarget;
+                    const value = input.value
+                      ? Math.min(max, Math.max(min, Math.round(input.valueAsNumber)))
+                      : watch.options[key];
+                    input.value = String(value);
+                    watch.setOptions((previous) => ({ ...previous, [key]: value }));
+                  }}
+                />
+              </label>
+            ))}
             <div className="flex items-center gap-2.5">
               <label className="text-sm">{t('watch.logRetention')}</label>
               <input
@@ -188,12 +142,16 @@ export default function WatchPanel({ config, onUpdate, watch }: Props) {
                     ui: { ...c.ui, watchLogRetentionDays: Number(e.target.value) || 7 },
                   }))
                 }
-                className="w-24 px-2 py-1.5 rounded-xl border border-white/[0.16] bg-[rgba(6,10,24,0.55)] text-[var(--text)] outline-none text-sm"
+                className="w-28"
               />
             </div>
           </div>
 
-          {/* Confirm alert toggle */}
+          <p className="text-xs text-muted">
+            {isEn
+              ? 'Timing changes apply the next time you start watching in this session.'
+              : '时间参数在本次运行中下次启动监听时生效。'}
+          </p>
           <label className="mt-2.5 flex items-start gap-3 cursor-pointer">
             <input
               type="checkbox"
@@ -227,25 +185,21 @@ export default function WatchPanel({ config, onUpdate, watch }: Props) {
               disabled={!watch.running}
               className="px-3 py-2 rounded-xl border border-white/[0.14] text-sm cursor-pointer disabled:opacity-50"
               style={{
-                background:
-                  'linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.018))',
+                background: 'linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.018))',
               }}
             >
               {t('btn.watchStop')}
             </button>
           </div>
-          {config.ui.notificationMode === 'hooks' && (
-            <div className="mt-2 text-xs text-muted leading-relaxed">
-              {t('watch.hooksModeHint')}
-            </div>
-          )}
-          <div className="mt-2.5 text-xs text-muted leading-relaxed">{t('watch.hint')}</div>
+          <details className="mt-4 text-xs text-muted leading-relaxed">
+            <summary className="cursor-pointer">{isEn ? 'How Watch works' : '查看监听说明'}</summary>
+            {config.ui.notificationMode === 'hooks' && <p className="mt-2">{t('watch.hooksModeHint')}</p>}
+            <p className="mt-2">{t('watch.hint')}</p>
+          </details>
         </div>
 
         {/* Right: logs */}
-        <div
-          className="surface-card p-4"
-        >
+        <div className="surface-card p-4">
           <div className="flex items-center justify-between gap-2.5 mb-2.5">
             <div className="font-semibold tracking-[0.01em] text-sm">{t('watch.logs')}</div>
             <div className="flex items-center gap-2">
@@ -254,8 +208,7 @@ export default function WatchPanel({ config, onUpdate, watch }: Props) {
                 disabled={openingLog}
                 className="px-2.5 py-1 rounded-[10px] border border-white/[0.14] text-xs cursor-pointer disabled:opacity-50"
                 style={{
-                  background:
-                    'linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.018))',
+                  background: 'linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.018))',
                 }}
               >
                 {t('btn.openWatchLog')}
@@ -264,11 +217,10 @@ export default function WatchPanel({ config, onUpdate, watch }: Props) {
                 onClick={watch.clearLogs}
                 className="px-2.5 py-1 rounded-[10px] border border-white/[0.14] text-xs cursor-pointer"
                 style={{
-                  background:
-                    'linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.018))',
+                  background: 'linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.018))',
                 }}
               >
-                Clear
+                {isEn ? 'Clear' : '清空'}
               </button>
             </div>
           </div>
@@ -278,7 +230,7 @@ export default function WatchPanel({ config, onUpdate, watch }: Props) {
             style={{ minHeight: '280px', maxHeight: '400px' }}
           >
             {watch.logs.length === 0 ? (
-              <span className="text-muted">No logs yet</span>
+              <span className="text-muted">{isEn ? 'No logs yet' : '暂无日志'}</span>
             ) : (
               watch.logs.join('\n')
             )}

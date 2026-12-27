@@ -20,7 +20,11 @@ termping hooks preview --target codex
 termping hooks install --target codex
 ```
 
-在桌面端的「通知渠道」配置并测试一个渠道。可用 `termping watch --sources codex` 监听历史会话文件，用 `termping daemon start` 启用持久化队列。Windows 文件名为 `termping.exe`。
+在「通知通道」设置接收方式，在「任务来源」选择工具和耗时阈值，然后前往「通知概览」点击「测试提醒」。如果使用 .env 保存凭证，请将对应的凭证输入框留空。表单中填写的凭证会以明文写入本机 settings.json。
+
+「通知概览」显示近 24 小时内最近 500 条投递记录。点击记录可查看各通道的发送结果。数据目录下的 `daemon/history.sqlite3` 只记录来源、事件类型、时间、耗时和通道状态等元数据，不保存任务正文或凭证。每次写入新记录时清理过期数据。
+
+可用 `termping watch --sources codex` 监听历史会话文件，用 `termping daemon start` 启用持久化队列。Windows 文件名为 `termping.exe`。
 
 ## 构建与验证
 

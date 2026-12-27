@@ -10,9 +10,8 @@ use windows_sys::{
         System::LibraryLoader::GetModuleHandleW,
         UI::{
             Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
-            Controls::{DRAWITEMSTRUCT, ODS_FOCUS, ODS_SELECTED},
             HiDpi::{
-                GetDpiForSystem, SetProcessDpiAwarenessContext,
+                GetDpiForSystem, SetThreadDpiAwarenessContext,
                 DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
             },
             Input::KeyboardAndMouse::VK_ESCAPE,
@@ -23,7 +22,9 @@ use windows_sys::{
 
 mod host;
 mod resolution;
+mod surface;
 pub(super) use host::forward;
+pub use host::sync_popup_theme;
 pub(super) const MODE: &str = "--internal-desktop-popup";
 pub(super) const PROTOCOL: u8 = 2;
 const CLASS: *const u16 = w!("TermPing Desktop Card");
@@ -38,6 +39,8 @@ pub(super) struct Notice<C> {
     pub card: C,
     pub source: String,
     pub dark: bool,
+    #[serde(default)]
+    pub follow_system: bool,
     pub target: Option<Workspace>,
     #[serde(default = "default_kind")]
     pub kind: NotificationKind,
@@ -95,6 +98,7 @@ pub fn run_windows_popup() -> Option<ExitCode> {
     })
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct Palette {
     status: COLORREF,
     surface: COLORREF,
@@ -133,22 +137,22 @@ impl Palette {
         }
         let colors = if dark {
             [
-                0x25201d, 0x59463b, 0xfff4ec, 0xceb9ad, 0x492f25, 0xf0a082, 0x291a14,
+                0x111827, 0x2b3950, 0xedf3ff, 0xa5b4cd, 0x192f50, 0x60a5ff, 0x111827,
             ]
         } else {
             [
-                0xfffcf8, 0xe6dad0, 0x2a211d, 0x695b52, 0xf6e3d9, 0x963d24, 0xffffff,
+                0xffffff, 0xe1e8f2, 0x101b39, 0x5c6e8d, 0xecf4ff, 0x126ff0, 0xffffff,
             ]
         };
         let [surface, border, text, muted, tile, action, on_action] =
             colors.map(|rgb: u32| rgb.swap_bytes() >> 8);
         let status: u32 = match (dark, kind) {
-            (false, NotificationKind::Complete) => 0x168052,
-            (false, NotificationKind::Confirm) => 0xc25b08,
-            (false, NotificationKind::Error) => 0xc12d39,
-            (true, NotificationKind::Complete) => 0x62dba3,
+            (false, NotificationKind::Complete) => 0x05965c,
+            (false, NotificationKind::Confirm) => 0xf68723,
+            (false, NotificationKind::Error) => 0xd6314b,
+            (true, NotificationKind::Complete) => 0x34d399,
             (true, NotificationKind::Confirm) => 0xffb252,
-            (true, NotificationKind::Error) => 0xff858b,
+            (true, NotificationKind::Error) => 0xff8698,
         };
         Self {
             status: status.swap_bytes() >> 8,
@@ -179,7 +183,7 @@ impl Font {
             DEFAULT_CHARSET as u32,
             0,
             0,
-            CLEARTYPE_QUALITY as u32,
+            ANTIALIASED_QUALITY as u32,
             0,
             if english {
                 w!("Segoe UI")
@@ -281,23 +285,21 @@ fn source_icons_are_distinct_and_load_as_native_windows_icons() {
 struct Text {
     value: Vec<u16>,
     bounds: RECT,
-    color: COLORREF,
     flags: u32,
     font: HFONT,
 }
 
 impl Text {
-    fn new(value: &str, bounds: RECT, color: COLORREF, flags: u32, font: &Font) -> Self {
+    fn new(value: &str, bounds: RECT, flags: u32, font: &Font) -> Self {
         Self {
             value: value.encode_utf16().collect(),
             bounds,
-            color,
             flags: flags | DT_NOPREFIX,
             font: font.0,
         }
     }
 
-    unsafe fn draw(&self, dc: HDC, flags: u32) -> i32 {
+    unsafe fn draw(&self, dc: HDC, flags: u32, color: COLORREF) -> i32 {
         // Win32 may inspect the string even when the supplied length is zero.
         if self.value.is_empty() {
             return 0;
@@ -305,7 +307,7 @@ impl Text {
         let mut bounds = self.bounds;
         let old = SelectObject(dc, self.font);
         SetBkMode(dc, TRANSPARENT as i32);
-        SetTextColor(dc, self.color);
+        SetTextColor(dc, color);
         let height = DrawTextW(
             dc,
             self.value.as_ptr(),
@@ -348,6 +350,7 @@ struct CardWindow {
     title: Vec<u16>,
     target: Option<Workspace>,
     closed: Cell<bool>,
+    pending_dpi: Cell<Option<i32>>,
     action: &'static str,
     close: &'static str,
     dpi: i32,
@@ -357,7 +360,9 @@ struct CardWindow {
     divider: i32,
     icon: Icon,
     icon_size: i32,
-    palette: Palette,
+    palette: Cell<Palette>,
+    kind: NotificationKind,
+    theme: Cell<Option<bool>>,
     text: Vec<Text>,
     painted: Cell<bool>,
     // Each Text stores the handle of one of these fonts.
@@ -368,7 +373,8 @@ impl CardWindow {
     unsafe fn new(notice: &Notice<DesktopCard>, area: RECT, dpi: i32) -> io::Result<Self> {
         let px = |dip| scale(dip, dpi);
         let card = &notice.card;
-        let palette = Palette::new(notice.dark, notice.kind);
+        let theme = (!notice.follow_system).then_some(notice.dark);
+        let palette = Palette::new(theme.unwrap_or_else(super::dark_theme), notice.kind);
         let [heading, body, small, button] = [
             Font::new(px(15), FW_SEMIBOLD, card.english),
             Font::new(px(14), FW_NORMAL, card.english),
@@ -399,7 +405,6 @@ impl CardWindow {
         let mut text = vec![Text::new(
             &card.heading,
             rect(heading_left, heading_top, text_right, heading_top + px(22)),
-            palette.text,
             LINE,
             &heading,
         )];
@@ -407,26 +412,23 @@ impl CardWindow {
             text.push(Text::new(
                 &card.context,
                 rect(heading_left, px(35), text_right, px(53)),
-                palette.muted,
                 LINE,
                 &small,
             ));
         }
 
-        let dc = GetDC(null_mut());
+        let dc = CreateCompatibleDC(null_mut());
         if dc.is_null() {
             return Err(io::Error::last_os_error());
         }
+        surface::set_scale(dc, dpi);
         let mut bottom = px(56);
-        for (value, is_task, color, font) in [
-            (&card.result, false, palette.text, &body),
-            (&card.prompt, true, palette.muted, &small),
-        ] {
+        for (value, is_task, font) in [(&card.result, false, &body), (&card.prompt, true, &small)] {
             if value.is_empty() {
                 continue;
             }
             let top = bottom + px(10);
-            let max_height = (available_height - top - px(62)).clamp(0, px(104));
+            let max_height = (available_height - top - px(66)).clamp(0, px(104));
             if max_height < px(18) {
                 break;
             }
@@ -436,7 +438,6 @@ impl CardWindow {
                 text.push(Text::new(
                     label,
                     rect(pad, top, left, top + px(18)),
-                    color,
                     LINE,
                     font,
                 ));
@@ -448,16 +449,15 @@ impl CardWindow {
             // the remaining newlines into the last visible row when clipped.
             let limit = top + max_height;
             let gap = px(4);
-            let line_height = Text::new("Ag", rect(left, top, right, limit), color, WRAP, font)
-                .draw(dc, DT_CALCRECT)
+            let line_height = Text::new("Ag", rect(left, top, right, limit), WRAP, font)
+                .draw(dc, DT_CALCRECT, 0)
                 .max(1);
             let mut start = top;
             let mut lines = value.lines().peekable();
             while let Some(line) = lines.next() {
-                let mut section =
-                    Text::new(line, rect(left, start, right, limit), color, WRAP, font);
+                let mut section = Text::new(line, rect(left, start, right, limit), WRAP, font);
                 let available = limit - start;
-                let height = section.draw(dc, DT_CALCRECT).max(line_height);
+                let height = section.draw(dc, DT_CALCRECT, 0).max(line_height);
                 let last = height + gap + line_height > available;
                 if last && lines.peek().is_some() && height <= available {
                     section.value.push('…' as u16);
@@ -490,11 +490,14 @@ impl CardWindow {
             format!("{label}  {}", card.duration)
         };
         let divider = bottom + px(12);
-        let footer = divider + px(8);
-        let action_height = px(28);
-        let label_width =
-            Text::new(action, rect(0, 0, 0, 0), palette.action, LINE, &button).measure(dc);
-        let button_width = (label_width + px(24)).max(px(56));
+        let footer = divider + px(10);
+        let action_height = px(30);
+        let label = Text::new(action, rect(0, 0, 0, 0), LINE, &button);
+        let scaled_width = label.measure(dc);
+        // Keep enough room for native control metrics as well as the composited label.
+        SetMapMode(dc, MM_TEXT);
+        let label_width = scaled_width.max(label.measure(dc));
+        let button_width = (label_width + px(28)).max(px(64));
         let action_bounds = rect(right - button_width, footer, right, footer + action_height);
         text.push(Text::new(
             &duration,
@@ -504,16 +507,16 @@ impl CardWindow {
                 action_bounds.left - px(8),
                 action_bounds.bottom,
             ),
-            palette.muted,
             LINE,
             &small,
         ));
-        ReleaseDC(null_mut(), dc);
+        DeleteDC(dc);
         let icon_size = px(if notice.source == "claude" { 24 } else { 28 });
         Ok(Self {
             title: wide(&card.title()),
             target: notice.target.clone(),
             closed: Cell::new(false),
+            pending_dpi: Cell::new(None),
             action,
             close,
             dpi,
@@ -521,112 +524,127 @@ impl CardWindow {
             close_bounds,
             action_bounds,
             divider,
-            icon: Icon::new(&notice.source, icon_size),
+            icon: Icon::new(&notice.source, icon_size * surface::samples(dpi)),
             icon_size,
-            palette,
+            palette: Cell::new(palette),
+            theme: Cell::new(theme),
+            kind: notice.kind,
             text,
             painted: Cell::new(false),
             _fonts: [heading, body, small, button],
         })
     }
 
-    unsafe fn paint(&self, hwnd: HWND) {
-        let mut paint = PAINTSTRUCT::default();
-        let dc = BeginPaint(hwnd, &mut paint);
-        if !dc.is_null() {
-            let px = |dip| scale(dip, self.dpi);
-            let pad = px(18);
-            rounded(
-                dc,
-                self.bounds,
-                px(28),
-                self.palette.surface,
-                Some(self.palette.border),
+    // Repaint in place so changing themes preserves focus, queue order and expiry.
+    unsafe fn retheme(&self, hwnd: HWND, theme: Option<bool>) {
+        self.theme.set(theme);
+        let next = Palette::new(theme.unwrap_or_else(super::dark_theme), self.kind);
+        if self.palette.replace(next) != next {
+            RedrawWindow(
+                hwnd,
+                std::ptr::null(),
+                null_mut(),
+                RDW_INVALIDATE | RDW_ALLCHILDREN,
             );
-            rounded(
-                dc,
-                rect(pad, px(14), pad + px(40), px(54)),
-                px(20),
-                self.palette.tile,
-                None,
-            );
-            if !self.icon.0.is_null() {
-                let offset = (px(40) - self.icon_size) / 2;
-                DrawIconEx(
-                    dc,
-                    pad + offset,
-                    px(14) + offset,
-                    self.icon.0,
-                    self.icon_size,
-                    self.icon_size,
-                    0,
-                    null_mut(),
-                    DI_NORMAL,
-                );
-            }
-            for text in &self.text {
-                text.draw(dc, 0);
-            }
-            // Keep the status marker visible even when the context is ellipsized.
-            rounded(
-                dc,
-                rect(px(46), px(42), px(60), px(56)),
-                px(14),
-                self.palette.surface,
-                None,
-            );
-            rounded(
-                dc,
-                rect(px(48), px(44), px(58), px(54)),
-                px(10),
-                self.palette.status,
-                None,
-            );
-            rounded(
-                dc,
-                rect(pad, self.divider, self.bounds.right - pad, self.divider + 1),
-                0,
-                self.palette.border,
-                None,
-            );
-            self.painted.set(true);
         }
-        EndPaint(hwnd, &paint);
     }
 
-    unsafe fn paint_button(&self, item: &DRAWITEMSTRUCT) {
-        let close = item.CtlID == u32::from(CLOSE);
-        let pressed = item.itemState & ODS_SELECTED != 0;
+    unsafe fn draw(&self, dc: HDC, hwnd: HWND) {
+        let palette = self.palette.get();
+        let px = |dip| scale(dip, self.dpi);
+        let pad = px(16);
+        let stroke = px(1);
+        rounded(dc, self.bounds, 0, palette.border);
+        rounded(
+            dc,
+            rect(
+                stroke,
+                stroke,
+                self.bounds.right - stroke,
+                self.bounds.bottom - stroke,
+            ),
+            0,
+            palette.surface,
+        );
+        rounded(
+            dc,
+            rect(pad, px(14), pad + px(40), px(54)),
+            px(20),
+            palette.tile,
+        );
+        if !self.icon.0.is_null() {
+            let offset = (px(40) - self.icon_size) / 2;
+            DrawIconEx(
+                dc,
+                pad + offset,
+                px(14) + offset,
+                self.icon.0,
+                self.icon_size,
+                self.icon_size,
+                0,
+                null_mut(),
+                DI_NORMAL,
+            );
+        }
+        for text in &self.text {
+            let color = if text.font == self._fonts[2].0 {
+                palette.muted
+            } else {
+                palette.text
+            };
+            text.draw(dc, 0, color);
+        }
+        // Keep the status marker visible even when the context is ellipsized.
+        rounded(
+            dc,
+            rect(px(46), px(42), px(60), px(56)),
+            px(14),
+            palette.surface,
+        );
+        rounded(
+            dc,
+            rect(px(48), px(44), px(58), px(54)),
+            px(10),
+            palette.status,
+        );
+        rounded(
+            dc,
+            rect(
+                pad,
+                self.divider,
+                self.bounds.right - pad,
+                self.divider + stroke,
+            ),
+            0,
+            palette.border,
+        );
+        for (id, bounds) in [(CLOSE, self.close_bounds), (ACTION, self.action_bounds)] {
+            let state = SendMessageW(GetDlgItem(hwnd, id as i32), BM_GETSTATE, 0, 0) as u32;
+            self.paint_button(dc, bounds, id == CLOSE, state);
+        }
+    }
+
+    unsafe fn paint_button(&self, dc: HDC, bounds: RECT, close: bool, state: u32) {
+        let palette = self.palette.get();
+        let pressed = state & BST_PUSHED != 0;
         let (label, fg, bg, font) = match (close, pressed) {
-            (true, true) => ("×", self.palette.text, self.palette.tile, &self._fonts[0]),
-            (true, false) => (
-                "×",
-                self.palette.muted,
-                self.palette.surface,
-                &self._fonts[0],
-            ),
-            (false, true) => (
-                self.action,
-                self.palette.on_action,
-                self.palette.action,
-                &self._fonts[3],
-            ),
+            (true, true) => ("×", palette.text, palette.tile, &self._fonts[0]),
+            (true, false) => ("×", palette.muted, palette.surface, &self._fonts[0]),
             (false, false) => (
                 self.action,
-                self.palette.action,
-                self.palette.tile,
+                palette.on_action,
+                palette.action,
                 &self._fonts[3],
             ),
+            (false, true) => (self.action, palette.action, palette.tile, &self._fonts[3]),
         };
-        let background = CreateSolidBrush(self.palette.surface);
-        FillRect(item.hDC, &item.rcItem, background);
-        DeleteObject(background);
-        rounded(item.hDC, item.rcItem, scale(14, self.dpi), bg, None);
-        Text::new(label, item.rcItem, fg, LINE | DT_CENTER, font).draw(item.hDC, 0);
-        if item.itemState & ODS_FOCUS != 0 {
-            let mut focus = item.rcItem;
-            InflateRect(&mut focus, -3, -3);
-            DrawFocusRect(item.hDC, &focus);
+        rounded(dc, bounds, scale(16, self.dpi), bg);
+        Text::new(label, bounds, LINE | DT_CENTER, font).draw(dc, 0, fg);
+        if state & BST_FOCUS != 0 {
+            let mut focus = bounds;
+            let inset = scale(3, self.dpi);
+            InflateRect(&mut focus, -inset, -inset);
+            DrawFocusRect(dc, &focus);
         }
     }
 }
@@ -635,14 +653,13 @@ fn scale(dip: i32, dpi: i32) -> i32 {
     (dip * dpi + 48) / 96
 }
 
-unsafe fn rounded(dc: HDC, bounds: RECT, diameter: i32, color: COLORREF, border: Option<COLORREF>) {
+unsafe fn rounded(dc: HDC, bounds: RECT, diameter: i32, color: COLORREF) {
     let brush = CreateSolidBrush(color);
     if diameter == 0 {
         FillRect(dc, &bounds, brush);
     } else {
-        let pen = border.map(|color| CreatePen(PS_SOLID, 1, color));
         let old_brush = SelectObject(dc, brush);
-        let old_pen = SelectObject(dc, pen.unwrap_or_else(|| GetStockObject(NULL_PEN)));
+        let old_pen = SelectObject(dc, GetStockObject(NULL_PEN));
         RoundRect(
             dc,
             bounds.left,
@@ -654,15 +671,16 @@ unsafe fn rounded(dc: HDC, bounds: RECT, diameter: i32, color: COLORREF, border:
         );
         SelectObject(dc, old_pen);
         SelectObject(dc, old_brush);
-        if let Some(pen) = pen {
-            DeleteObject(pen);
-        }
     }
     DeleteObject(brush);
 }
 
 unsafe fn register() -> io::Result<()> {
-    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    // The desktop executable can already have a DPI context from its manifest.
+    // Set this helper's UI thread explicitly before any window is created.
+    if SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2).is_null() {
+        return Err(io::Error::last_os_error());
+    }
     let instance = GetModuleHandleW(std::ptr::null());
     let class = WNDCLASSW {
         lpfnWndProc: Some(window_proc),
@@ -681,7 +699,7 @@ unsafe fn show(card: &CardWindow, x: i32, y: i32) -> io::Result<HWND> {
     let instance = GetModuleHandleW(std::ptr::null());
     // The window borrows this state until destruction on this thread.
     let hwnd = CreateWindowExW(
-        WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_CONTROLPARENT,
+        WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_CONTROLPARENT,
         CLASS,
         card.title.as_ptr(),
         WS_POPUP | WS_CLIPCHILDREN,
@@ -698,18 +716,6 @@ unsafe fn show(card: &CardWindow, x: i32, y: i32) -> io::Result<HWND> {
         return Err(io::Error::last_os_error());
     }
 
-    let diameter = scale(28, card.dpi);
-    let region = CreateRoundRectRgn(
-        0,
-        0,
-        card.bounds.right,
-        card.bounds.bottom,
-        diameter,
-        diameter,
-    );
-    if !region.is_null() && SetWindowRgn(hwnd, region, 0) == 0 {
-        DeleteObject(region);
-    }
     for (id, label, bounds) in [
         (CLOSE, card.close, card.close_bounds),
         (ACTION, card.action, card.action_bounds),
@@ -734,14 +740,13 @@ unsafe fn show(card: &CardWindow, x: i32, y: i32) -> io::Result<HWND> {
             return Err(error);
         }
     }
-    ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-    UpdateWindow(hwnd);
-    #[cfg(test)]
-    if !card.painted.get() {
-        // Off-screen test windows have no invalidated region on some desktops.
-        SendMessageW(hwnd, WM_PAINT, 0, 0);
+    if let Err(error) = card.render(hwnd, None) {
+        DestroyWindow(hwnd);
+        return Err(error);
     }
-    if !card.painted.get() || IsWindowVisible(hwnd) == 0 {
+    card.painted.set(true);
+    ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+    if IsWindowVisible(hwnd) == 0 {
         DestroyWindow(hwnd);
         return Err(io::Error::other("could not paint notification"));
     }
@@ -761,12 +766,42 @@ unsafe extern "system" fn window_proc(
     let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const CardWindow;
     if let Some(card) = state.as_ref() {
         match message {
+            WM_DPICHANGED | WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
+                // Defer relayout until the host is outside the native window callback.
+                // A zero value requests a fresh work-area/monitor query only.
+                let dpi = if message == WM_DPICHANGED {
+                    (wparam & 0xffff) as i32
+                } else {
+                    card.pending_dpi.get().unwrap_or(0)
+                };
+                if card.pending_dpi.replace(Some(dpi)).is_none() {
+                    PostMessageW(hwnd, WM_NULL, 0, 0);
+                }
+                if message == WM_SETTINGCHANGE {
+                    card.retheme(hwnd, card.theme.get());
+                }
+                if message == WM_DPICHANGED {
+                    return 0;
+                }
+            }
+            WM_THEMECHANGED | WM_SYSCOLORCHANGE => {
+                card.retheme(hwnd, card.theme.get());
+            }
             WM_PAINT => {
-                card.paint(hwnd);
+                let mut paint = PAINTSTRUCT::default();
+                BeginPaint(hwnd, &mut paint);
+                EndPaint(hwnd, &paint);
+                let _ = card.render(hwnd, None);
+                return 0;
+            }
+            WM_PRINT | WM_PRINTCLIENT => {
+                let _ = card.render(hwnd, Some(wparam as HDC));
                 return 0;
             }
             WM_DRAWITEM if matches!(wparam as u16, CLOSE | ACTION) => {
-                card.paint_button(&*(lparam as *const DRAWITEMSTRUCT));
+                if card.painted.get() {
+                    InvalidateRect(hwnd, std::ptr::null(), 0);
+                }
                 return 1;
             }
             WM_LBUTTONUP if card.target.is_some() => {

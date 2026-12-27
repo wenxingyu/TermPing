@@ -23,6 +23,8 @@ export interface AppConfig {
   };
   ui: {
     language: string;
+    desktopTheme?: import('./theme').ThemeMode;
+    theme?: string;
     closeBehavior: 'ask' | 'tray' | 'exit';
     autostart: boolean;
     silentStart: boolean;

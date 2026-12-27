@@ -176,6 +176,11 @@ function fixture({ initial, scenario }) {
         return { ok: true, output: 'Fixture Hook success' };
       case 'desktop_watch_start': return applyWatch(true);
       case 'desktop_watch_stop': return applyWatch(false);
+      case 'desktop_notification_history': return Array.from({ length: 18 }, (_, id) => ({
+        id, at: now - id * 2670000, duration: (id+1)*74000, test: false, origin: id%3 ? 'hook' : 'watch',
+        kind: id === 2 ? 'confirm' : 'complete', source: ['claude','codex','gemini','opencode'][id%4],
+        results: [{ channel: 'desktop', ok: true, stage: 'sent' }, { channel: 'webhook', ok: id!==3, stage: id===3?'rejected':'confirmed' }],
+      }));
       case 'desktop_notification_test': return { output: 'OK webhook', nativeDesktop: null };
       case 'desktop_summary_test': return [summary, null];
       case 'desktop_telegram_check': return { ok: true };
@@ -227,7 +232,7 @@ function contactSheet({ original, current, difference }) {
 
 async function browserState(browser, url, scenario) {
   const context = await browser.newContext({ viewport: { width: scenario.width, height: scenario.height },
-    deviceScaleFactor: 1, locale: scenario.lang, colorScheme: scenario.theme === 'system' ? 'dark' : scenario.theme });
+    deviceScaleFactor: scenario.dpr ?? 1, locale: scenario.lang, colorScheme: scenario.theme === 'system' ? 'dark' : scenario.theme });
   await context.addInitScript(fixture, { initial: defaults, scenario });
   for (const [repository, version] of [
     ['ZekerTop/ai-cli-complete-notify', baselineVersion],
@@ -245,7 +250,10 @@ async function browserState(browser, url, scenario) {
   return { context, page, errors };
 }
 
-function navigate(page, key) {
+async function navigate(page, key) {
+  if (await page.locator('nav [data-panel]').count()) {
+    return page.locator(key === 'guide' ? '.nav-guide' : '[data-panel="'+key+'"]').click();
+  }
   if (key === 'guide') return page.locator('nav button.nav-guide').click();
   const marker = String(chapters.indexOf(key)).padStart(2, '0');
   return page.locator('nav button.nav-item').filter({ has: page.locator('.nav-marker', { hasText: marker }) }).click();
@@ -287,6 +295,37 @@ async function stateScreens(browser, base, candidate) {
   return { loading: loading.percent, failure: failure.percent, close: close.percent };
 }
 
+async function checkHighDpi(browser, url) {
+  for (const scenario of [
+    { width: 960, height: 464, dpr: 2, lang: 'zh-CN', theme: 'light' },
+    { width: 440, height: 180, dpr: 4, lang: 'en', theme: 'dark' },
+  ]) {
+    const { context, page, errors } = await browserState(browser, url, { ...scenario, expanded: true });
+    try {
+      await page.locator('[data-panel]').first().waitFor();
+      for (const key of ['overview', ...chapters, 'watch']) {
+        await navigate(page, key);
+        const active = key === 'guide' ? '.nav-guide' : '[data-panel="' + key + '"]';
+        await page.locator(active + '[aria-current]').waitFor();
+        assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), scenario.theme);
+        assert(await page.evaluate(() => [...document.querySelectorAll('main, aside, .table-wrap')]
+          .every(el => el.scrollWidth <= el.clientWidth + 1)), key + ' overflows at ' + scenario.dpr + 'x');
+        if (['overview', 'sources', 'notifications'].includes(key)) {
+          await page.locator(key === 'overview' ? '.toolbar button' : 'main button.link').first().click();
+          const modal = page.locator('dialog[open]');
+          await modal.waitFor();
+          assert(await modal.evaluate(el => el.scrollWidth <= el.clientWidth + 1 &&
+            el.getBoundingClientRect().bottom <= innerHeight), key + ' dialog does not fit');
+          await page.keyboard.press('Escape');
+        }
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  }
+}
+
 async function behavior(browser, url) {
   const { context, page, errors } = await browserState(browser, url, { width: 1280, height: 860, lang: 'en', theme: 'dark', expanded: true });
   const actions = [];
@@ -296,18 +335,40 @@ async function behavior(browser, url) {
   await page.getByText('Terminal Task Notifications', { exact: true }).waitFor();
   actions.push('TermPing window title and sidebar');
   await page.waitForFunction(() => window.__desktopFixture.calls.some(({ command }) => command === 'desktop_watch_start'));
-  await navigate(page, 'integrations');
-  await page.locator('.sidebar-shell label.switch').first().click();
+  await navigate(page, 'watch');
+  await page.locator('.watch-toggle label.switch').first().click();
   await page.waitForFunction(() => window.__desktopFixture.calls.some(({ command }) => command === 'desktop_watch_stop'));
   await page.evaluate(() => window.__desktopFixture.emit('desktop-watch-status', { running: false, daemonReachable: false, lines: ['[watch] Daemon unavailable'] }));
   await page.getByText('Daemon unavailable', { exact: false }).waitFor();
+  await page.locator('.watch-options input').first().fill('1800');
+  await page.locator('.watch-toggle label.switch').click();
+  await page.waitForFunction(() => window.__desktopFixture.calls.some(({ command, args }) =>
+    command === 'desktop_watch_start' && args.options.intervalMs === 1800));
   await page.evaluate(() => window.__desktopFixture.emit('desktop-watch-status', { running: true, daemonReachable: true, lines: ['[watch] recovered'] }));
   await page.getByText('[watch] recovered', { exact: false }).waitFor();
   actions.push('watch stopped, unavailable and recovered via desktop event');
+  await navigate(page, 'overview');
+  await page.locator('.toolbar select').selectOption('failed');
+  await page.locator('tbody tr').click();
+  await page.getByText('Rejected', {exact:true}).waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('.toolbar .primary').click();
   await page.locator('#notification-test').scrollIntoViewIfNeeded();
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await page.getByText('OK webhook', { exact: true }).waitFor();
-  actions.push('typed notification test result');
+  await page.keyboard.press('Escape');
+  actions.push('history filtering, details and typed notification test result');
+  await navigate(page, 'sources');
+  await page.locator('tbody .link').first().click();
+  await page.locator('dialog input[type=number]').fill('7');
+  await page.locator('dialog .primary').click();
+  await page.waitForFunction(() => window.__desktopFixture.snapshot().config.sources.claude.minDurationMinutes === 7);
+  await navigate(page, 'notifications');
+  await page.locator('.channel-grid .link').first().click();
+  await page.locator('dialog textarea').fill('https://example.invalid/test');
+  await page.locator('dialog .primary').click();
+  await page.waitForFunction(() => window.__desktopFixture.snapshot().config.channels.webhook.urls[0] === 'https://example.invalid/test');
+  actions.push('source and channel settings');
   await page.locator('nav').getByRole('button').first().focus();
   assert.equal(await page.locator('nav').evaluate((nav) => nav.contains(document.activeElement)), true);
   actions.push('keyboard focus in sidebar');
@@ -343,10 +404,20 @@ async function behavior(browser, url) {
   await page.waitForFunction(() => document.querySelector('.sidebar-shell select')?.value === 'en');
   actions.push('config patch and external revision event sync');
   await page.locator('.theme-selector').getByRole('button', { name: 'Light', exact: true }).click();
-  await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'light' &&
+    window.__desktopFixture.snapshot().config.ui.desktopTheme === 'light');
   await page.locator('.theme-selector').getByRole('button', { name: 'System', exact: true }).click();
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
-  actions.push('light and system theme');
+  await page.waitForFunction(() => window.__desktopFixture.snapshot().config.ui.desktopTheme === 'system');
+  await page.evaluate(() => {
+    const next = window.__desktopFixture.patch({ ui: { desktopTheme: 'light' } });
+    window.__desktopFixture.emit('desktop-config-changed', next.revision);
+  });
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+  await page.locator('.theme-selector').getByRole('button', { name: 'Dark', exact: true }).click();
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark' &&
+    window.__desktopFixture.snapshot().config.ui.desktopTheme === 'dark');
+  actions.push('light, system, external theme change and dark popup preference');
   await navigate(page, 'about-project');
   await page.locator('main').getByRole('heading', { name: 'TermPing', exact: true }).waitFor();
   await page.getByText('You are using the latest public version.').waitFor();
@@ -377,7 +448,7 @@ try {
       for (const { page } of frames) {
         if (key !== 'guide') await navigate(page, key);
         await page.evaluate(() => document.fonts.ready);
-        if (key === 'integrations') await page.locator('main pre').first().waitFor({ state: 'attached' });
+        if (key === 'integrations' && page === frames[0].page) await page.locator('main pre').first().waitFor({ state: 'attached' });
       }
       const [old, current] = await Promise.all(frames.map(({ page }) => measure(page)));
       const compared = compare(...await Promise.all(frames.map(({ page }) => page.screenshot({ animations: 'disabled' }))));
@@ -395,10 +466,17 @@ try {
           percent: scrolled.percent, metricsEqual: JSON.stringify(before) === JSON.stringify(after), old: before, current: after });
       }
     }
+    for (const key of ['overview', 'watch']) {
+      const page = frames[1].page;
+      await navigate(page, key);
+      if (key === 'overview') await page.locator('tbody tr').first().waitFor();
+      await page.screenshot({path: path.join(output, scenario.name+'-'+key+'.png')});
+    }
     for (const frame of frames) { assert.deepEqual(frame.errors, []); await frame.context.close(); }
   }
   await writeFile(path.join(output, 'results.json'), JSON.stringify({ upstream, browser: browser.version(), comparisons }, null, 2));
   const states = await stateScreens(browser, hosted[0].url, hosted[1].url);
+  await checkHighDpi(browser, hosted[1].url);
   const actions = await behavior(browser, hosted[1].url);
   const report = { upstream, browser: browser.version(), comparisons, states, actions };
   await writeFile(path.join(output, 'results.json'), JSON.stringify(report, null, 2));

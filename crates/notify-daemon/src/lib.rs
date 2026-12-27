@@ -1,4 +1,5 @@
 mod desktop;
+pub mod history;
 mod launch;
 mod log;
 mod outbox;
@@ -271,7 +272,7 @@ pub fn deliver_note(
             "confirmation notifications disabled",
         ));
     }
-    notify_channels::submit(notify_channels::DeliveryRequest {
+    let report = notify_channels::submit(notify_channels::DeliveryRequest {
         settings: profile.settings.clone(),
         environment: profile.env.clone(),
         state: Store::new(profile.paths.state()),
@@ -281,7 +282,10 @@ pub fn deliver_note(
         native_bridge,
         desktop_sink,
     })?
-    .wait()
+    .wait()?;
+    // History is best effort. A recording error must never trigger a second delivery.
+    let _ = history::record(&profile.root(), note, &report);
+    Ok(report)
 }
 
 /// Evaluate one normalized event with the per-event Core gate and deliver the

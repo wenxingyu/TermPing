@@ -4,6 +4,7 @@ import { startWatch, stopWatch, type WatchUpdate } from '@/lib/desktop';
 import type { WatchPayload } from '@/lib/types';
 
 export function useWatch() {
+  const [options,setOptions] = useState<WatchPayload>({sources:'all',intervalMs:1000,geminiQuietMs:3000,claudeQuietMs:60000});
   const [running, setRunning] = useState(false);
   const [logs, setLogs] = useState<string[]>([]);
   const pending = useRef(false);
@@ -26,22 +27,17 @@ export function useWatch() {
     return () => { void subscription.then((unlisten) => unlisten()).catch(() => {}); };
   }, [apply]);
 
-  const start = useCallback(async (options: Partial<WatchPayload>) => {
+  const start = useCallback(async () => {
     if (pending.current) return;
     pending.current = true;
     try {
-      apply(await startWatch({
-        sources: options.sources || 'all',
-        intervalMs: options.intervalMs ?? 1000,
-        geminiQuietMs: options.geminiQuietMs ?? 3000,
-        claudeQuietMs: options.claudeQuietMs ?? 60000,
-      }));
+      apply(await startWatch(options));
     } catch (error) {
       appendLog(`[watch] failed to start: ${error}`);
     } finally {
       pending.current = false;
     }
-  }, [appendLog, apply]);
+  }, [appendLog, apply, options]);
 
   const stop = useCallback(async () => {
     if (pending.current) return;
@@ -56,5 +52,5 @@ export function useWatch() {
   }, [appendLog, apply]);
 
   const clearLogs = useCallback(() => setLogs([]), []);
-  return { running, logs, start, stop, clearLogs, appendLog };
+  return { running, options, setOptions, logs, start, stop, clearLogs, appendLog };
 }
