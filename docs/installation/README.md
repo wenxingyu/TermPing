@@ -11,7 +11,7 @@
 Windows x64 的 P7 候选包为本地未签名构建。核对同批次的 SHA-256 后试用。CLI 和便携 ZIP 含第三方许可文本归档。评审 NSIS 时使用同批次的 `third-party-notices.zip` 和桌面 SBOM。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\termping-2.21.0-windows-x64-setup.exe
+Get-FileHash -Algorithm SHA256 .\termping-3.0.0-windows-x64-setup.exe
 Get-Content .\SHA256SUMS
 ```
 
