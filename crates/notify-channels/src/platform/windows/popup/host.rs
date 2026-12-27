@@ -218,7 +218,7 @@ impl Stack {
         let watch = notice
             .confirmation
             .take()
-            .map(|data| Tracker::new(data, notice.claude));
+            .map(|data| Tracker::new(data, notice.source == "claude"));
         self.queue.push_back(Entry { notice, watch });
         self.refresh(Instant::now()).map(|_| ())
     }
@@ -332,7 +332,7 @@ mod tests {
             timestamp: id,
             kind: NotificationKind::Complete,
             dark: false,
-            claude: true,
+            source: "claude".into(),
             seconds: 0,
             confirmation: None,
             target: None,

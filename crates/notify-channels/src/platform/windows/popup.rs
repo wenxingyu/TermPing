@@ -25,7 +25,7 @@ mod host;
 mod resolution;
 pub(super) use host::forward;
 pub(super) const MODE: &str = "--internal-desktop-popup";
-pub(super) const PROTOCOL: u8 = 1;
+pub(super) const PROTOCOL: u8 = 2;
 const CLASS: *const u16 = w!("AI CLI Notify Desktop Card");
 const CLOSE: u16 = 100;
 const ACTION: u16 = 101;
@@ -36,7 +36,7 @@ const WRAP: u32 = DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS | DT_EXTERNALL
 pub(super) struct Notice<C> {
     pub protocol: u8,
     pub card: C,
-    pub claude: bool,
+    pub source: String,
     pub dark: bool,
     pub target: Option<Workspace>,
     #[serde(default = "default_kind")]
@@ -201,7 +201,7 @@ impl Drop for Font {
 struct Icon(HICON);
 
 impl Icon {
-    unsafe fn new(claude: bool, px: i32) -> Self {
+    fn png(source: &str) -> &'static [u8] {
         #[repr(align(4))]
         struct Png<const N: usize>([u8; N]);
         macro_rules! logo {
@@ -211,11 +211,22 @@ impl Icon {
                 &PNG.0[..]
             }};
         }
-        let bytes = if claude {
-            logo!("../../../../../src-ui/assets/sources/claude-color.png")
-        } else {
-            logo!("../../../../../src-tauri/icons/32x32.png")
-        };
+        match source {
+            "claude" => logo!("../../../../../src-ui/assets/sources/claude-color.png"),
+            "herdr" => logo!("../../../../../src-ui/assets/sources/herdr.png"),
+            "codex" => logo!("../../../../../src-ui/assets/sources/popup/codex.png"),
+            "gemini" => logo!("../../../../../src-ui/assets/sources/popup/gemini.png"),
+            "opencode" => logo!("../../../../../src-ui/assets/sources/popup/opencode.png"),
+            "zcode" => logo!("../../../../../src-ui/assets/sources/popup/zcode.png"),
+            "deepseek" => logo!("../../../../../src-ui/assets/sources/popup/deepseek.png"),
+            "grok" => logo!("../../../../../src-ui/assets/sources/popup/grok.png"),
+            "antigravity" => logo!("../../../../../src-ui/assets/sources/popup/antigravity.png"),
+            _ => logo!("../../../../../src-tauri/icons/32x32.png"),
+        }
+    }
+
+    unsafe fn new(source: &str, px: i32) -> Self {
+        let bytes = Self::png(source);
         Self(CreateIconFromResourceEx(
             bytes.as_ptr(),
             bytes.len() as u32,
@@ -234,6 +245,37 @@ impl Drop for Icon {
             unsafe { DestroyIcon(self.0) };
         }
     }
+}
+
+#[test]
+fn source_icons_are_distinct_and_load_as_native_windows_icons() {
+    let fallback = Icon::png("unknown");
+    let mut seen = std::collections::HashSet::new();
+    for source in [
+        "claude",
+        "codex",
+        "gemini",
+        "opencode",
+        "zcode",
+        "deepseek",
+        "grok",
+        "antigravity",
+        "herdr",
+    ] {
+        let png = Icon::png(source);
+        assert!(
+            png != fallback && seen.insert(png),
+            "{source} must have its own icon"
+        );
+        for size in [24, 28, 42, 56] {
+            let icon = unsafe { Icon::new(source, size) };
+            assert!(!icon.0.is_null(), "{source} at {size}px");
+        }
+    }
+    assert!(
+        Icon::png("codex")
+            == include_bytes!("../../../../../src-ui/assets/sources/popup/codex.png")
+    );
 }
 
 struct Text {
@@ -467,7 +509,7 @@ impl CardWindow {
             &small,
         ));
         ReleaseDC(null_mut(), dc);
-        let icon_size = px(if notice.claude { 24 } else { 28 });
+        let icon_size = px(if notice.source == "claude" { 24 } else { 28 });
         Ok(Self {
             title: wide(&card.title()),
             target: notice.target.clone(),
@@ -479,7 +521,7 @@ impl CardWindow {
             close_bounds,
             action_bounds,
             divider,
-            icon: Icon::new(notice.claude, icon_size),
+            icon: Icon::new(&notice.source, icon_size),
             icon_size,
             palette,
             text,

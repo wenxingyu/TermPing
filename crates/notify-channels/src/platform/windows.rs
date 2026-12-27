@@ -94,7 +94,7 @@ pub(super) fn persistent_popup(
     let notice = popup::Notice {
         protocol: popup::PROTOCOL,
         card,
-        claude: note.source == "claude",
+        source: note.source.clone(),
         kind: note.kind,
         seconds,
         confirmation: note.task.confirmation.clone(),
