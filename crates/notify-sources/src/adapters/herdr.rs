@@ -12,8 +12,8 @@ pub(crate) struct Herdr;
 const ID: SourceId = SourceId::Herdr;
 const PLUGIN_ID: &str = "8liang.herdr-ai-notify";
 const REPO: &str = "8liang/herdr-ai-notify";
-const BRIDGE: &str = "ai-cli-complete-notify-bridge";
-const MARKER: &str = "# ai-cli-complete-notify:herdr-bridge";
+const BRIDGE: &str = "termping-bridge";
+const MARKER: &str = "# termping:herdr-bridge";
 
 impl SourceAdapter for Herdr {
     fn source_id(&self) -> SourceId {
@@ -284,7 +284,7 @@ fn bridge(ctx: &InstallContext) -> Result<String> {
     } else {
         String::new()
     };
-    Ok(format!("#!/bin/sh\n{MARKER}\nset -eu\nunset AI_CLI_COMPLETE_NOTIFY_DESKTOP_STDOUT\nexec {executable} \"$@\" --data-dir {data}{daemon}\n"))
+    Ok(format!("#!/bin/sh\n{MARKER}\nset -eu\nunset TERMPING_DESKTOP_STDOUT\nexec {executable} \"$@\" --data-dir {data}{daemon}\n"))
 }
 
 pub(super) fn managed_argv(ctx: &InstallContext) -> Result<Option<Vec<String>>> {
@@ -308,12 +308,12 @@ fn bridge_argv(bytes: &[u8], ctx: &InstallContext) -> Option<Vec<String>> {
     let step = lines.next();
     let generated = step == Some(MARKER);
     if (if generated { lines.next() } else { step }) != Some("set -eu")
-        || lines.next() != Some("unset AI_CLI_COMPLETE_NOTIFY_DESKTOP_STDOUT")
+        || lines.next() != Some("unset TERMPING_DESKTOP_STDOUT")
     {
         return None;
     }
     let line = lines.next()?;
-    let line = if line == "export AI_CLI_COMPLETE_NOTIFY_PACKAGED=1" {
+    let line = if line == "export TERMPING_PACKAGED=1" {
         lines.next().unwrap_or("")
     } else {
         line

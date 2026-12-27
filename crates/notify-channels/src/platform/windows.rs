@@ -49,7 +49,7 @@ fn is_popup_host(path: &Path) -> bool {
     path.file_stem()
         .and_then(|stem| stem.to_str())
         .is_some_and(|stem| {
-            stem.eq_ignore_ascii_case("ai-reminder") || stem.eq_ignore_ascii_case("ai-cli-notify")
+            stem.eq_ignore_ascii_case("termping") || stem.eq_ignore_ascii_case("termping-desktop")
         })
 }
 
@@ -58,7 +58,7 @@ fn popup_host_from(current: &Path) -> PathBuf {
         return current.to_path_buf();
     }
     if let Some(directory) = current.parent() {
-        for name in ["ai-reminder.exe", "ai-cli-notify.exe"] {
+        for name in ["termping.exe", "termping-desktop.exe"] {
             let candidate = directory.join(name);
             if candidate.is_file() {
                 return candidate;
@@ -159,7 +159,7 @@ fn spawn_popup(
         .encode_wide()
         .chain(Some(0))
         .collect();
-    let mut command = wide(&format!("ai-notify-popup {}", popup::MODE));
+    let mut command = wide(&format!("termping-popup {}", popup::MODE));
 
     // Inherit only the helper's own pipes. Inheriting the Hook's stdout pipe would
     // keep the caller waiting for EOF until someone closes the popup.
@@ -520,17 +520,17 @@ mod tests {
 
     #[test]
     fn popup_hosts_are_recognized_and_resolved_from_siblings() {
-        assert!(is_popup_host(Path::new(r"C:\app\ai-reminder.exe")));
-        assert!(is_popup_host(Path::new("AI-CLI-NOTIFY.EXE")));
-        assert!(!is_popup_host(Path::new("notify-hook.exe")));
+        assert!(is_popup_host(Path::new(r"C:\app\termping.exe")));
+        assert!(is_popup_host(Path::new("TERMPING-DESKTOP.EXE")));
+        assert!(!is_popup_host(Path::new("termping-hook.exe")));
 
         let directory = tempfile::tempdir().unwrap();
-        let unrelated = directory.path().join("notify-hook.exe");
+        let unrelated = directory.path().join("termping-hook.exe");
         assert_eq!(popup_host_from(&unrelated), unrelated);
-        let sibling = directory.path().join("ai-reminder.exe");
+        let sibling = directory.path().join("termping.exe");
         std::fs::write(&sibling, b"stub").unwrap();
         assert_eq!(popup_host_from(&unrelated), sibling);
-        let desktop = directory.path().join("ai-cli-notify.exe");
+        let desktop = directory.path().join("termping-desktop.exe");
         assert_eq!(popup_host_from(&desktop), desktop);
     }
 }

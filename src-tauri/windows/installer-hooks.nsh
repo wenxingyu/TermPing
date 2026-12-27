@@ -19,28 +19,28 @@
 !macro StopInstalledProcesses installDir
   ${If} "${installDir}" != ""
     !insertmacro StopInstalledProcess "${installDir}" "${MAINBINARYNAME}.exe"
-    !insertmacro StopInstalledProcess "${installDir}" "ai-reminder.exe"
+    !insertmacro StopInstalledProcess "${installDir}" "termping.exe"
   ${EndIf}
 !macroend
 
 !macro UpdateInstalledHooks installDir
   ${If} "${installDir}" != ""
-  ${AndIf} ${FileExists} "${installDir}\ai-reminder.exe"
-    nsExec::ExecToLog '"${installDir}\ai-reminder.exe" hooks update'
+  ${AndIf} ${FileExists} "${installDir}\termping.exe"
+    nsExec::ExecToLog '"${installDir}\termping.exe" hooks update'
     Pop $0
     ${If} $0 != 0
-      DetailPrint "ai-reminder hooks update exited with $0"
+      DetailPrint "termping hooks update exited with $0"
     ${EndIf}
   ${EndIf}
 !macroend
 
 !macro RemoveInstalledHooks installDir
   ${If} "${installDir}" != ""
-  ${AndIf} ${FileExists} "${installDir}\ai-reminder.exe"
-    nsExec::ExecToLog '"${installDir}\ai-reminder.exe" hooks uninstall'
+  ${AndIf} ${FileExists} "${installDir}\termping.exe"
+    nsExec::ExecToLog '"${installDir}\termping.exe" hooks uninstall'
     Pop $0
     ${If} $0 != 0
-      DetailPrint "ai-reminder hooks uninstall exited with $0"
+      DetailPrint "termping hooks uninstall exited with $0"
     ${EndIf}
   ${EndIf}
 !macroend

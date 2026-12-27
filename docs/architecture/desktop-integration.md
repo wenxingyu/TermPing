@@ -11,13 +11,13 @@ flowchart LR
   App --> Core["notify-core / notify-channels"]
   App -->|"版本化本地 IPC"| Daemon["notify-daemon"]
   Daemon --> Watch["notify-watch"]
-  Package["发行包"] --> Runtime["ai-reminder Rust 可执行文件"]
+  Package["发行包"] --> Runtime["termping Rust 可执行文件"]
   Runtime --> Daemon
 ```
 
 WebView 使用本地页面的 CSP 和仅限 main 的 Tauri capability。注册命令校验窗口标签。文件打开只接受配置目录、最近 Watch 日志及已知 Source 的设置文件类型。外链经 HTTPS GitHub 项目路径白名单校验。对话框和系统通知通过原生插件。WebView 没有 Shell 执行、文件系统或进程控制权限。 [Tauri 权限模型](https://v2.tauri.app/security/capabilities/)
 
-`ai-reminder` 随包安装到桌面可执行文件同级，供 Hook 和 Daemon 使用。桌面设置、Hook 检查和编辑、测试投递直接调用 Rust 模块。仅 Watch 生命周期通过现有 Daemon 协议管理，Runtime 启动路径固定。Node 只用于 Vite、Tauri 构建 CLI、打包辅助和浏览器验证。 [Tauri 原生二进制打包](https://v2.tauri.app/develop/sidecar/)
+`termping` 随包安装到桌面可执行文件同级，供 Hook 和 Daemon 使用。桌面设置、Hook 检查和编辑、测试投递直接调用 Rust 模块。仅 Watch 生命周期通过现有 Daemon 协议管理，Runtime 启动路径固定。Node 只用于 Vite、Tauri 构建 CLI、打包辅助和浏览器验证。 [Tauri 原生二进制打包](https://v2.tauri.app/develop/sidecar/)
 
 ## 命令和事件
 
@@ -37,7 +37,7 @@ WebView 使用本地页面的 CSP 和仅限 main 的 Tauri capability。注册�
 
 启动读取 silent-start 与 Dock 设置。Tauri 原生托盘提供 Show/Quit。二次启动只唤醒现有应用。停用 Watch 或退出桌面释放自己的 Watch 租约，Daemon 继续处理已入队事件及其他客户端，因此同一 profile 仍只有一套 Watch 后端。关闭到托盘保留租约。Daemon 中断时恢复连接或重启服务并重新登记，面板使用原日志区域反映状态。
 
-Windows 统一使用桌面卡片。卡片由同可执行文件的 `--internal-desktop-popup` 内部模式渲染，消息带 `protocol` 版本号；其他调用方优先在同目录解析 `ai-reminder.exe`/`ai-cli-notify.exe` 作为宿主，未知版本或宿主失败时回退自身尝试。卡片标题优先显示任务名称，Claude 卡片副标题显示会话标题与完成/失败状态，操作按钮按文字自适应宽度并使用低强调样式。启用“返回工作区”时，卡片按配置匹配现有编辑器或终端窗口。用户点击按钮后才请求前台切换或最大化。macOS 有效桌面租约接管 GUI 通知，租约失效或队列满时由系统路径处理。Standalone Hook 与 Daemon 保留既有跨路径去重。
+Windows 统一使用桌面卡片。卡片由同可执行文件的 `--internal-desktop-popup` 内部模式渲染，消息带 `protocol` 版本号；其他调用方优先在同目录解析 `termping.exe`/`termping-desktop.exe` 作为宿主，未知版本或宿主失败时回退自身尝试。卡片标题优先显示任务名称，Claude 卡片副标题显示会话标题与完成/失败状态，操作按钮按文字自适应宽度并使用低强调样式。启用“返回工作区”时，卡片按配置匹配现有编辑器或终端窗口。用户点击按钮后才请求前台切换或最大化。macOS 有效桌面租约接管 GUI 通知，租约失效或队列满时由系统路径处理。Standalone Hook 与 Daemon 保留既有跨路径去重。
 
 ## 构建与验证
 

@@ -559,7 +559,7 @@ fn email(
         .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-')
         .take(80)
         .collect();
-    let message_id = format!("<{id}-{}@ai-cli-notify.local>", note.timestamp);
+    let message_id = format!("<{id}-{}@termping.local>", note.timestamp);
     let mut builder = Message::builder()
         .from(
             from.parse()

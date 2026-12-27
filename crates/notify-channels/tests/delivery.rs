@@ -23,7 +23,7 @@ impl Harness {
         let env = Environment::default();
         let paths = Paths::resolve(
             root.to_owned(),
-            root.join("ai-reminder"),
+            root.join("termping"),
             root.to_owned(),
             &env,
             false,

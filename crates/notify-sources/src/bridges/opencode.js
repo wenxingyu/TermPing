@@ -1,4 +1,4 @@
-// ai-cli-complete-notify:opencode-plugin
+// termping:opencode-plugin
 const NOTIFY_CMD = __NOTIFY_ARGV__;
 const DEDUPE_MS = 1500;
 
@@ -216,7 +216,7 @@ async function dispatchPayload(payload) {
   }
 }
 
-export const AiCliCompleteNotifyPlugin = async ({ client, project, directory, worktree }) => {
+export const TermPingPlugin = async ({ client, project, directory, worktree }) => {
   return {
     event: async ({ event }) => {
       if (!isCompletionEvent(event)) return;

@@ -30,7 +30,7 @@ fn run() -> Result<()> {
     }
     match args.words.first().map(String::as_str) {
         None | Some("help") => {
-            println!("notify-hook hooks status|install|uninstall|preview|mount [--target SOURCE]\nnotify-hook notify --source SOURCE --from-hook");
+            println!("termping-hook hooks status|install|uninstall|preview|mount [--target SOURCE]\ntermping-hook notify --source SOURCE --from-hook");
             Ok(())
         }
         Some("hooks") => hooks(&ctx, &args),
@@ -59,9 +59,9 @@ fn managed_hook(ctx: &InstallContext, args: &Args) -> Result<Option<std::process
         return Ok(None);
     }
     let binary = ctx.executable.with_file_name(if cfg!(windows) {
-        "ai-reminder.exe"
+        "termping.exe"
     } else {
-        "ai-reminder"
+        "termping"
     });
     if !binary.is_file() {
         return Ok(None);

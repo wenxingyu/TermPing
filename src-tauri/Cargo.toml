@@ -1,13 +1,13 @@
 [package]
-name = "ai-cli-notify"
+name = "termping-desktop"
 version = "2.21.0"
-description = "AI CLI task completion notification tool"
+description = "TermPing — Terminal Task Notifications"
 edition = "2021"
 rust-version = "1.89"
 license = "ISC"
 
 [lib]
-name = "ai_cli_notify_lib"
+name = "termping_lib"
 crate-type = ["rlib"]
 
 [build-dependencies]

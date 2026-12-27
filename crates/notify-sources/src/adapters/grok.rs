@@ -11,15 +11,14 @@ use std::path::{Path, PathBuf};
 
 pub(crate) struct Grok;
 const ID: SourceId = SourceId::Grok;
-const MARKER: &str = "x-ai-cli-complete-notify";
+const MARKER: &str = "x-termping";
 
 impl SourceAdapter for Grok {
     fn source_id(&self) -> SourceId {
         ID
     }
     fn settings_path(&self, ctx: &InstallContext) -> PathBuf {
-        ctx.root("GROK_HOME", ".grok")
-            .join("hooks/ai-cli-complete-notify.json")
+        ctx.root("GROK_HOME", ".grok").join("hooks/termping.json")
     }
     fn executables(&self) -> &[&str] {
         &["grok"]

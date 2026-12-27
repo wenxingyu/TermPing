@@ -23,7 +23,7 @@ fn endpoint() -> io::Result<PathBuf> {
         return Err(io::Error::last_os_error());
     }
     Ok(PathBuf::from(format!(
-        r"\\.\pipe\ai-cli-notify-cards-{}-{session}-{PROTOCOL}",
+        r"\\.\pipe\termping-cards-{}-{session}-{PROTOCOL}",
         notify_ipc::user_identity()?
     )))
 }

@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const EXE: &str = env!("CARGO_BIN_EXE_ai-reminder");
+const EXE: &str = env!("CARGO_BIN_EXE_termping");
 
 struct Sandbox {
     root: tempfile::TempDir,
@@ -41,8 +41,8 @@ impl Sandbox {
         }
         cmd.env("HERDR_BIN_PATH", self.path().join("no-herdr"));
         cmd.current_dir(self.path())
-            .env("AI_CLI_COMPLETE_NOTIFY_DATA_DIR", self.path())
-            .env("AI_CLI_COMPLETE_NOTIFY_ENV_PATH", &self.env)
+            .env("TERMPING_DATA_DIR", self.path())
+            .env("TERMPING_ENV_PATH", &self.env)
             .env("USERPROFILE", self.path())
             .env("HOME", self.path())
             .env("CLAUDE_HOOK_NOTIFY_DELAY_MS", "0")
@@ -97,6 +97,35 @@ fn code(output: &Output, expected: i32) {
     );
 }
 
+#[test]
+fn termping_cli_uses_its_own_name_and_profile() {
+    let sandbox = Sandbox::new();
+    let help = sandbox.run(&["--help"], b"");
+    code(&help, 0);
+    let text = String::from_utf8(help.stdout).unwrap();
+    assert!(
+        text.contains("TermPing") && text.contains("termping"),
+        "{text}"
+    );
+    let mut cmd = Command::new(EXE);
+    sandbox.configure(&mut cmd);
+    let output = cmd
+        .env_remove("TERMPING_DATA_DIR")
+        .env(
+            "AI_CLI_COMPLETE_NOTIFY_DATA_DIR",
+            sandbox.path().join("old"),
+        )
+        .env("APPDATA", sandbox.path())
+        .arg("paths")
+        .output()
+        .unwrap();
+    code(&output, 0);
+    assert_eq!(
+        json_output(&output)["dataDir"],
+        sandbox.path().join("termping").to_str().unwrap()
+    );
+}
+
 #[cfg(windows)]
 #[test]
 fn windows_popup_renders_without_optional_text() {
@@ -112,7 +141,7 @@ fn windows_popup_renders_without_optional_text() {
     ] {
         let sandbox = Sandbox::new();
         let notice = json!({
-            "protocol": 1, "card": card, "claude": true, "dark": false, "target": null
+            "protocol": 2, "card": card, "source": "claude", "dark": false, "target": null
         });
         let mut child = sandbox.spawn(
             &["--internal-desktop-popup"],
@@ -595,7 +624,7 @@ fn windows_popup_rejects_unknown_protocol() {
             "heading": "Test notification", "context": "Claude", "english": true,
             "result": "", "prompt": "", "duration": ""
         },
-        "claude": true, "dark": false, "target": null
+        "source": "claude", "dark": false, "target": null
     });
     let output = sandbox.run(
         &["--internal-desktop-popup"],
@@ -635,7 +664,7 @@ OutFile "lifecycle.exe"
 !include FileFunc.nsh
 !addplugindir "{}"
 !include "installer-hooks.nsh"
-!define MAINBINARYNAME "ai-cli-notify"
+!define MAINBINARYNAME "termping-desktop"
 LangString failedToKillApp 1033 "failed to stop process"
 Var UpdateMode
 Section
@@ -663,7 +692,7 @@ SectionEnd
         .output()
         .unwrap();
     code(&build, 0);
-    fs::copy(EXE, s.path().join("ai-reminder.exe")).unwrap();
+    fs::copy(EXE, s.path().join("termping.exe")).unwrap();
     let phase = |arg: &str| {
         let mut cmd = Command::new(s.path().join("lifecycle.exe"));
         s.configure(&mut cmd);
@@ -679,7 +708,7 @@ SectionEnd
     let cmd = root["hooks"]["Stop"][0]["hooks"][0]["command"]
         .as_str()
         .unwrap();
-    assert!(cmd.contains(s.path().join("ai-reminder.exe").to_str().unwrap()));
+    assert!(cmd.contains(s.path().join("termping.exe").to_str().unwrap()));
     phase("/UNINSTALL");
     let root: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     assert!(root["hooks"]["Stop"].is_null() && root["hooks"]["Notification"].is_null());
@@ -728,9 +757,9 @@ fn hooks_update_and_bulk_uninstall_refresh_and_remove_installed_sources() {
     let gemini_path = s.path().join(".gemini/settings.json");
     assert!(claude_path.is_file() && gemini_path.is_file());
     let old = if cfg!(windows) {
-        r"C:\old\ai-reminder.exe"
+        r"C:\old\termping.exe"
     } else {
-        "/old/ai-reminder"
+        "/old/termping"
     };
     let mut claude: Value = serde_json::from_slice(&fs::read(&claude_path).unwrap()).unwrap();
     replace_commands(&mut claude, EXE, old);
@@ -774,11 +803,11 @@ fn hooks_update_and_bulk_uninstall_refresh_and_remove_installed_sources() {
         .any(|command| command == "other-tool keep"));
     assert!(!claude_commands
         .iter()
-        .any(|command| command.contains("ai-reminder")));
+        .any(|command| command.contains("termping")));
     let gemini: Value = serde_json::from_slice(&fs::read(&gemini_path).unwrap()).unwrap();
     assert!(!commands(&gemini)
         .iter()
-        .any(|command| command.contains("ai-reminder")));
+        .any(|command| command.contains("termping")));
     let status = s.run(&["hooks", "status", "--target", "claude"], b"");
     code(&status, 0);
     assert_eq!(json_output(&status)["claude"]["installed"], false);

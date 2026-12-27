@@ -88,9 +88,9 @@ jobs:
 
             count="$(gh api "$runs_api/runs/$run_id/artifacts?per_page=100" --jq '
               [.artifacts[] | select(.expired == false) | .name
-                | select(. == "ai-cli-notify-windows-x64"
-                      or . == "ai-cli-notify-macos-arm64"
-                      or . == "ai-cli-notify-linux-x64")] | unique | length')"
+                | select(. == "termping-windows-x64"
+                      or . == "termping-macos-arm64"
+                      or . == "termping-linux-x64")] | unique | length')"
             if [[ "$count" == "3" ]]; then
               echo "Reusing verified artifacts from main build $run_id of $commit"
               echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
@@ -177,7 +177,7 @@ jobs:
         run: python tools/package-release.py "artifacts/ci/$BUILD_PLATFORM" --target "$RUST_TARGET"
       - uses: actions/upload-artifact@v6
         with:
-          name: ai-cli-notify-${{ matrix.platform }}
+          name: termping-${{ matrix.platform }}
           path: artifacts/ci/${{ matrix.platform }}/
           if-no-files-found: error
           compression-level: 0
@@ -199,7 +199,7 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: ${{ needs.resolve-release-build.outputs.run-id || github.run_id }}
-          pattern: ai-cli-notify-*
+          pattern: termping-*
           path: artifacts/downloads
       - name: Verify packages and stage the draft
         env:
@@ -211,9 +211,9 @@ jobs:
           set -euo pipefail
           mkdir -p artifacts/release
           for platform in windows-x64 macos-arm64 linux-x64; do
-            folder="artifacts/downloads/ai-cli-notify-$platform"
+            folder="artifacts/downloads/termping-$platform"
             (cd "$folder" && sha256sum --check SHA256SUMS)
-            cp "$folder"/ai-cli-notify-* artifacts/release/
+            cp "$folder"/termping-* artifacts/release/
             for report in cli.cdx.json desktop.cdx.json license-inventory.json third-party-notices.zip; do
               cp "$folder/$report" "artifacts/release/$platform-$report"
             done

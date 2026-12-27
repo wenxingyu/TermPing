@@ -1,16 +1,16 @@
 # Daemon 与 IPC
 
-`ai-reminder daemon` 以数据目录为 profile。现有 `start` 和 `stop` 仍用于任务计时。Daemon 与 Standalone 通过 Source Adapter 获取生命周期证据，使用 `notify-core::Session` 生成通知，再由 `notify-channels` 应用渠道策略和跨进程 Claim。`notify-ipc` 只依赖传输和 JSON 类型。
+`termping daemon` 以数据目录为 profile。现有 `start` 和 `stop` 仍用于任务计时。Daemon 与 Standalone 通过 Source Adapter 获取生命周期证据，使用 `notify-core::Session` 生成通知，再由 `notify-channels` 应用渠道策略和跨进程 Claim。`notify-ipc` 只依赖传输和 JSON 类型。
 
 ## CLI 与用户服务
 
 ```text
-ai-reminder daemon start|stop|restart|status|health
-ai-reminder daemon install|uninstall
-ai-reminder daemon autostart [status|on|off]
-ai-reminder daemon reload-config|watch-status
-ai-reminder daemon test-notification --source claude --title "Local test"
-ai-reminder daemon status --event-id <id>
+termping daemon start|stop|restart|status|health
+termping daemon install|uninstall
+termping daemon autostart [status|on|off]
+termping daemon reload-config|watch-status
+termping daemon test-notification --source claude --title "Local test"
+termping daemon status --event-id <id>
 ```
 
 前台 `daemon serve` 供服务管理器使用。重复 `start` 返回正在运行的实例。`stop` 最多等待 8 秒观察单实例锁释放。仍在投递时返回 `stopping: true` 并退出 1。`health` 检查可达性和数据库读取，不可达时退出 1。生命周期命令使用 JSON 输出。
@@ -27,7 +27,7 @@ ai-reminder daemon status --event-id <id>
 
 Windows 使用本地 Named Pipe。名称包含当前用户 SID 和规范化数据目录的 SHA-256 前缀。服务端用当前 SID 的受保护 DACL 创建管道，拒绝远程管道客户端。客户端核对服务端进程 SID，限制对端模拟权限为身份查询。读写使用带截止时间的 overlapped I/O。 [Windows overlapped pipe I/O](https://learn.microsoft.com/en-us/windows/win32/ipc/synchronous-and-overlapped-input-and-output)
 
-macOS/Linux 使用 `/tmp/ai-reminder-<uid>/<profile-hash>.sock`。父目录由有效 UID 持有，组和其他用户无访问权限。持有实例锁后，只有旧端点属于当前用户且连接返回拒绝时才清理。正常退出仅清理本实例创建的 Socket。后台进程通过 `setsid` 脱离调用终端。
+macOS/Linux 使用 `/tmp/termping-<uid>/<profile-hash>.sock`。父目录由有效 UID 持有，组和其他用户无访问权限。持有实例锁后，只有旧端点属于当前用户且连接返回拒绝时才清理。正常退出仅清理本实例创建的 Socket。后台进程通过 `setsid` 脱离调用终端。
 
 单实例锁随进程退出由内核释放。私有目录位于 `<data-dir>/daemon`，Unix 用 `0700`，Windows 用当前 SID 的受保护 ACL。启动验证目录权限，拒绝符号链接和 Windows 重解析点。旧 `app.host/port` 保留配置兼容性。
 
@@ -63,7 +63,7 @@ P2 `hello`、`event.ingest` 及原 camelCase 信封继续可用，旧事件 ID �
 
 连接、协商和请求共享 450 ms IPC 预算。`accepted` 表示 SQLite WAL 已以 `synchronous=FULL` 提交。`duplicate` 表示相同 ID 和内容已入队。相同 ID 配上不同内容返回 `CONFLICT`。最终处理结果经 `GetStatus` 查询，和入队 ACK 独立。Codex、Gemini 等来源保留原生 Hook stdout 格式。
 
-`daemon.mode: "standalone"` 关闭自动接入，默认尝试已运行的 Daemon。`daemon.standaloneFallback` 默认开启。发送前发现端点缺失或版本不兼容时走 Standalone。发送后回执不确定时，将同一 Job 持久化，再由本地处理器或 Daemon 竞争同一分片进程锁。关闭 fallback 时，连接失败的事件留待服务恢复。权限校验失败直接报错。兼容 `notify-hook` 在同目录发现工作区 CLI 且 profile 配置已启用或曾启动 Daemon 时，使用工作区 CLI 的 P5 路径。
+`daemon.mode: "standalone"` 关闭自动接入，默认尝试已运行的 Daemon。`daemon.standaloneFallback` 默认开启。发送前发现端点缺失或版本不兼容时走 Standalone。发送后回执不确定时，将同一 Job 持久化，再由本地处理器或 Daemon 竞争同一分片进程锁。关闭 fallback 时，连接失败的事件留待服务恢复。权限校验失败直接报错。兼容 `termping-hook` 在同目录发现工作区 CLI 且 profile 配置已启用或曾启动 Daemon 时，使用工作区 CLI 的 P5 路径。
 
 待处理队列上限 4096，另保留 64 个本地补录槽。磁盘错误或上限耗尽时返回明确错误。已处理 ID 和脱敏结果保留 24 小时。Source 通知延时存入队列以便 Hook 尽快退出。重启恢复未处理任务，跨 Hook/Watch 继续使用 P4 指纹。远端接收和本地提交之间仍存在崩溃窗口，能否避免重发取决于 P4 Claim 和对端支持。显式跳过去重时，崩溃后的恢复重放可能重复发送。投递内部错误会按 `attempts` 做 1 秒到 32 秒的退避重试，并以 JSON 行写入 `daemon.log`（`delivery_retry` / `delivery_complete` / `invalid_stored_event`），仅包含 `event_id`、计数与错误类别，不记录 URL 或凭据。
 

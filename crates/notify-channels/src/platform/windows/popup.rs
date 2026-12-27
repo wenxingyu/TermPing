@@ -26,7 +26,7 @@ mod resolution;
 pub(super) use host::forward;
 pub(super) const MODE: &str = "--internal-desktop-popup";
 pub(super) const PROTOCOL: u8 = 2;
-const CLASS: *const u16 = w!("AI CLI Notify Desktop Card");
+const CLASS: *const u16 = w!("TermPing Desktop Card");
 const CLOSE: u16 = 100;
 const ACTION: u16 = 101;
 const LINE: u32 = DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS;

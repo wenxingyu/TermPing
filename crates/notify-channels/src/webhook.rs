@@ -460,7 +460,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let paths = Paths::resolve(
             temp.path().to_owned(),
-            temp.path().join("ai-reminder"),
+            temp.path().join("termping"),
             temp.path().to_owned(),
             &Environment::default(),
             false,
@@ -511,7 +511,7 @@ mod tests {
         let env = Environment::default();
         let paths = Paths::resolve(
             temp.path().to_owned(),
-            temp.path().join("ai-reminder"),
+            temp.path().join("termping"),
             temp.path().to_owned(),
             &env,
             false,

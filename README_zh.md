@@ -1,8 +1,8 @@
-# AI CLI Notify
+# TermPing
 
 [English](README.md)
 
-AI CLI Notify 在 AI 编程任务完成、失败或需要用户输入时发送通知。Rust 可执行文件提供独立 CLI 和可选的单用户 Daemon。桌面端使用 Tauri 和 React。已打包版本运行时无需 Node.js。
+TermPing 在 AI 编程任务完成、失败或需要用户输入时发送通知。Rust 可执行文件提供独立 CLI 和可选的单用户 Daemon。桌面端使用 Tauri 和 React。已打包版本运行时无需 Node.js。
 
 支持 Claude Code、Codex、Gemini CLI、OpenCode、ZCode、DeepSeek Harness、Grok CLI、Antigravity 和 Herdr。Watch 模式可读取 Claude、Codex 与 Gemini 会话日志。可按来源选择桌面通知、声音、Webhook（飞书/Lark、钉钉、企业微信及通用 HTTP）、Telegram、SMTP 和 Gotify。AI 摘要可独立启用。
 
@@ -10,15 +10,17 @@ AI CLI Notify 在 AI 编程任务完成、失败或需要用户输入时发送�
 
 将 CLI 所在目录加入 PATH，或直接运行桌面应用旁的可执行文件。
 
+Windows 桌面程序为 `termping-desktop.exe`，命令行工具为 `termping.exe`。默认配置目录为 `%APPDATA%/termping` 或 `~/.termping`，可用 `TERMPING_DATA_DIR` 和 `TERMPING_ENV_PATH` 分别指定数据目录和环境文件。切换前请用旧版卸载已注册的 Hook，然后在 TermPing 中重新安装。若要沿用设置，可手动复制 `settings.json` 和 `.env`。
+
 ```sh
-ai-reminder paths
-ai-reminder env-status --create-example
-ai-reminder hooks status
-ai-reminder hooks preview --target codex
-ai-reminder hooks install --target codex
+termping paths
+termping env-status --create-example
+termping hooks status
+termping hooks preview --target codex
+termping hooks install --target codex
 ```
 
-在桌面端的「通知渠道」配置并测试一个渠道。可用 `ai-reminder watch --sources codex` 监听历史会话文件，用 `ai-reminder daemon start` 启用持久化队列。Windows 文件名为 `ai-reminder.exe`。
+在桌面端的「通知渠道」配置并测试一个渠道。可用 `termping watch --sources codex` 监听历史会话文件，用 `termping daemon start` 启用持久化队列。Windows 文件名为 `termping.exe`。
 
 ## 构建与验证
 

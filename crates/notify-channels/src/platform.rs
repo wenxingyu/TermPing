@@ -171,9 +171,9 @@ fn desktop(
         );
         let (title, body) = desktop_titles(settings, note);
         if cfg!(target_os = "macos") {
-            if bridge && env.get("AI_CLI_COMPLETE_NOTIFY_DESKTOP_STDOUT") == Some("1") {
+            if bridge && env.get("TERMPING_DESKTOP_STDOUT") == Some("1") {
                 println!(
-                    "__AI_CLI_COMPLETE_NOTIFY_DESKTOP__{}",
+                    "__TERMPING_DESKTOP__{}",
                     serde_json::json!({"title":title,"body":body})
                 );
                 return Ok(());
@@ -187,7 +187,7 @@ fn desktop(
             let app = ps_literal(
                 env.nonempty("DESKTOP_APP_USER_MODEL_ID")
                     .or(desktop.app_user_model_id.as_deref())
-                    .unwrap_or("AI.CLI.Notify"),
+                    .unwrap_or("io.github.wenxingyu.termping"),
             );
             let script = format!(
                 r#"
@@ -215,7 +215,7 @@ $notifier.Show($toast)
         };
         run(
             Command::new("notify-send").args([
-                "--app-name=AI CLI Notify",
+                "--app-name=TermPing",
                 &format!("--urgency={urgency}"),
                 &format!("--expire-time={}", timeout.as_millis()),
                 "--",
@@ -423,7 +423,7 @@ mod tests {
         let env = Environment::default();
         let paths = notify_config::Paths::resolve(
             root.into(),
-            root.join("ai-reminder.exe"),
+            root.join("termping.exe"),
             root.into(),
             &env,
             false,
@@ -489,7 +489,7 @@ mod tests {
         let env = Environment::default();
         let paths = notify_config::Paths::resolve(
             root.into(),
-            root.join("ai-reminder.exe"),
+            root.join("termping.exe"),
             root.into(),
             &env,
             false,
@@ -506,7 +506,7 @@ mod tests {
             session_id: "desktop-test".into(),
             session_title: "Session 标题显示与提示信息".into(),
             turn_id: None,
-            cwd: Some(PathBuf::from("C:/Code/ai-cli-notify")),
+            cwd: Some(PathBuf::from("C:/Code/termping")),
             origin: Origin::Watch,
             timestamp: 0,
             kind: NotificationKind::Complete,
@@ -522,7 +522,7 @@ mod tests {
         assert_eq!(card.heading, "优化提示信息");
         assert_eq!(
             card.context,
-            "Claude 已完成 · ai-cli-notify · Session 标题显示与提示信息"
+            "Claude 已完成 · termping · Session 标题显示与提示信息"
         );
         assert_eq!(card.result, "已修复登录超时。");
         assert_eq!(card.prompt, "");
@@ -534,28 +534,28 @@ mod tests {
         assert_eq!(card.heading, "Claude 失败");
         assert_eq!(
             card.context,
-            "ai-cli-notify · 优化提示信息 · Session 标题显示与提示信息"
+            "termping · 优化提示信息 · Session 标题显示与提示信息"
         );
 
         note.session_title = "优化提示信息".into();
         let card = DesktopCard::for_windows(&note, &settings);
         assert_eq!(card.heading, "Claude 失败");
-        assert_eq!(card.context, "ai-cli-notify · 优化提示信息");
+        assert_eq!(card.context, "termping · 优化提示信息");
 
         note.session_title.clear();
         let card = DesktopCard::for_windows(&note, &settings);
         assert_eq!(card.heading, "Claude 失败");
-        assert_eq!(card.context, "ai-cli-notify · 优化提示信息");
+        assert_eq!(card.context, "termping · 优化提示信息");
 
         note.task.user_text.clear();
         let card = DesktopCard::for_windows(&note, &settings);
         assert_eq!(card.heading, "Claude 失败");
-        assert_eq!(card.context, "ai-cli-notify");
+        assert_eq!(card.context, "termping");
 
         note.session_title = "Session 标题显示与提示信息".into();
         let card = DesktopCard::for_windows(&note, &settings);
         assert_eq!(card.heading, "Claude 失败");
-        assert_eq!(card.context, "ai-cli-notify · Session 标题显示与提示信息");
+        assert_eq!(card.context, "termping · Session 标题显示与提示信息");
 
         note.kind = NotificationKind::Confirm;
         note.task.user_text = "优化提示信息".into();
@@ -564,7 +564,7 @@ mod tests {
         assert_eq!(card.heading, "Claude 需要确认");
         assert_eq!(
             card.context,
-            "ai-cli-notify · 优化提示信息 · Session 标题显示与提示信息"
+            "termping · 优化提示信息 · Session 标题显示与提示信息"
         );
         assert_eq!(card.result, "请求使用 Bash，请回到工作区确认是否允许。");
         assert_eq!(card.prompt, "");

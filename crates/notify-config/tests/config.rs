@@ -5,7 +5,7 @@ use std::path::Path;
 fn paths(root: &Path, env: &Environment, mac: bool) -> Paths {
     Paths::resolve(
         root.join("cwd"),
-        root.join("bin/ai-reminder"),
+        root.join("bin/termping"),
         root.join("home"),
         env,
         mac,
@@ -29,7 +29,7 @@ fn environment_priority_is_explicit_or_inherited_and_first_file_only() {
     file(&explicit,"WEBHOOK_URLS=https://explicit.invalid\nSOUND_ENABLED=false\nONLY_EXPLICIT=\"line\\nnext\"\n");
     let explicit_value = explicit.to_str().unwrap();
     let process = env(&[
-        ("AI_CLI_COMPLETE_NOTIFY_ENV_PATH", explicit_value),
+        ("TERMPING_ENV_PATH", explicit_value),
         ("WEBHOOK_URLS", "https://process.invalid"),
     ]);
     let picked = paths(sandbox.path(), &process, false);
@@ -73,7 +73,7 @@ fn environment_priority_is_explicit_or_inherited_and_first_file_only() {
 #[test]
 fn packaged_macos_uses_data_dir_first_and_env_example_is_idempotent() {
     let sandbox = tempfile::tempdir().unwrap();
-    let process = env(&[("AI_CLI_COMPLETE_NOTIFY_PACKAGED", "1")]);
+    let process = env(&[("TERMPING_PACKAGED", "1")]);
     let picked = paths(sandbox.path(), &process, true);
     assert_eq!(picked.recommended_env, picked.data_dir.join(".env"));
     assert!(picked.env_status(true).example_created);

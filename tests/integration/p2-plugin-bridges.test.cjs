@@ -44,6 +44,10 @@ test('OpenCode ESM forwards idle and error through the installed native argv', a
   const { home, data, settingsPath } = install(t, 'opencode');
   const modulePath = path.join(home, 'opencode-host.mjs');
   fs.copyFileSync(settingsPath, modulePath);
+  // The fixture uses spawnSync in place of Bun.spawn. A cold executable can
+  // otherwise consume the deduplication interval between identical events.
+  const now = Date.now();
+  t.mock.method(Date, 'now', () => now);
   const original = globalThis.Bun;
   t.after(() => { globalThis.Bun = original; });
   const argv = [];
@@ -54,8 +58,9 @@ test('OpenCode ESM forwards idle and error through the installed native argv', a
       assert.equal(output.status, 0, output.stderr);
     }
   };
-  const { AiCliCompleteNotifyPlugin } = await import(pathToFileURL(modulePath));
-  const plugin = await AiCliCompleteNotifyPlugin({
+  assert.equal(path.basename(settingsPath), 'termping.js');
+  const { TermPingPlugin } = await import(pathToFileURL(modulePath));
+  const plugin = await TermPingPlugin({
     client: { session: { messages: async () => [{
       info: { role: 'assistant' }, parts: [{ type: 'text', text: 'Visible OpenCode reply' }]
     }] } },

@@ -12,7 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const EXE: &str = env!("CARGO_BIN_EXE_ai-reminder");
+const EXE: &str = env!("CARGO_BIN_EXE_termping");
 const TIMEOUT: Duration = Duration::from_secs(5);
 
 struct Sandbox {
@@ -43,7 +43,7 @@ impl Sandbox {
         cmd.env_clear().envs([
             ("HOME", self.root().as_os_str()),
             ("USERPROFILE", self.root().as_os_str()),
-            ("AI_CLI_COMPLETE_NOTIFY_DATA_DIR", self.root().as_os_str()),
+            ("TERMPING_DATA_DIR", self.root().as_os_str()),
         ]);
         for key in [
             "SYSTEMROOT",

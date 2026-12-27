@@ -51,16 +51,9 @@ impl InstallContext {
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
         .ok_or_else(|| Error::Invalid("no home directory".into()))?;
-        let data_dir = [
-            "AI_CLI_COMPLETE_NOTIFY_DATA_DIR",
-            "AICLI_COMPLETE_NOTIFY_DATA_DIR",
-            "TASKPULSE_DATA_DIR",
-            "AI_REMINDER_DATA_DIR",
-        ]
-        .iter()
-        .find_map(|key| env_path(key))
-        .or_else(|| env_path("APPDATA").map(|p| p.join("ai-cli-complete-notify")))
-        .unwrap_or_else(|| home.join(".ai-cli-complete-notify"));
+        let data_dir = env_path("TERMPING_DATA_DIR")
+            .or_else(|| env_path("APPDATA").map(|p| p.join("termping")))
+            .unwrap_or_else(|| home.join(".termping"));
         let overrides = [
             "CODEX_HOME",
             "OPENCODE_CONFIG_DIR",
@@ -251,36 +244,16 @@ pub(crate) fn owned_argv(argv: &[String], source: SourceId, ctx: &InstallContext
         return false;
     };
     let name = file_name(first);
-    let is_node = matches!(name.to_ascii_lowercase().as_str(), "node" | "node.exe");
-    let args = if is_node {
-        let Some(script) = argv.get(1) else {
-            return false;
-        };
-        if !matches!(
-            file_name(script),
-            "ai-reminder.js" | "ai-cli-complete-notify.js"
-        ) || !absolute_on(Path::new(script), ctx.platform)
-        {
-            return false;
-        }
-        &argv[2..]
-    } else {
-        let own_name = matches!(
-            name,
-            "notify-hook"
-                | "notify-hook.exe"
-                | "ai-reminder"
-                | "ai-reminder.exe"
-                | "ai-cli-complete-notify"
-                | "ai-cli-complete-notify.exe"
-        );
-        if (!own_name && ctx.executable.to_str() != Some(first.as_str()))
-            || !absolute_on(Path::new(first), ctx.platform)
-        {
-            return false;
-        }
-        &argv[1..]
-    };
+    let own_name = matches!(
+        name,
+        "termping-hook" | "termping-hook.exe" | "termping" | "termping.exe"
+    );
+    if (!own_name && ctx.executable.to_str() != Some(first.as_str()))
+        || !absolute_on(Path::new(first), ctx.platform)
+    {
+        return false;
+    }
+    let args = &argv[1..];
     if args.first().map(String::as_str) != Some("notify") {
         return false;
     }
@@ -301,7 +274,7 @@ pub(crate) fn owned_argv(argv: &[String], source: SourceId, ctx: &InstallContext
                     source,
                     SourceId::Claude | SourceId::Gemini | SourceId::Opencode | SourceId::Herdr
                 ) => {}
-            "--data-dir" | "--daemon-endpoint" if !is_node => {
+            "--data-dir" | "--daemon-endpoint" => {
                 if rest
                     .next()
                     .is_none_or(|arg| !absolute_on(Path::new(arg), ctx.platform))

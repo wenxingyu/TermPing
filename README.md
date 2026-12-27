@@ -1,8 +1,8 @@
-# AI CLI Notify
+# TermPing
 
 [简体中文](README_zh.md)
 
-AI CLI Notify delivers completion, failure, and supported input-required notifications for AI coding tools. The Rust executable includes a standalone CLI and an optional single-user daemon. The desktop app uses Tauri and React. Packaged builds run without Node.js.
+TermPing delivers completion, failure, and supported input-required notifications for AI coding tools. The Rust executable includes a standalone CLI and an optional single-user daemon. The desktop app uses Tauri and React. Packaged builds run without Node.js.
 
 The integration supports Claude Code, Codex, Gemini CLI, OpenCode, ZCode, DeepSeek Harness, Grok CLI, Antigravity, and Herdr. Watch mode reads Claude, Codex, and Gemini session files. Desktop, sound, Webhook (Feishu/Lark, DingTalk, WeCom, and generic HTTP), Telegram, SMTP, and Gotify can be configured per source. AI summaries are optional.
 
@@ -10,15 +10,17 @@ The integration supports Claude Code, Codex, Gemini CLI, OpenCode, ZCode, DeepSe
 
 Add the CLI package directory to your PATH, or run the executable beside the desktop app.
 
+On Windows, launch `termping-desktop.exe` and use `termping.exe` in the terminal. Settings live under `%APPDATA%/termping` or `~/.termping`. Use `TERMPING_DATA_DIR` to override this directory and `TERMPING_ENV_PATH` to select an environment file. Before switching, remove old hooks using the previous installation. Install fresh hooks with TermPing. To retain settings, copy `settings.json` and `.env` into the new directory.
+
 ```sh
-ai-reminder paths
-ai-reminder env-status --create-example
-ai-reminder hooks status
-ai-reminder hooks preview --target codex
-ai-reminder hooks install --target codex
+termping paths
+termping env-status --create-example
+termping hooks status
+termping hooks preview --target codex
+termping hooks install --target codex
 ```
 
-Open Channels in the desktop app to configure and test a destination. For watching existing session files, use `ai-reminder watch --sources codex`. To enable persistent queuing, run `ai-reminder daemon start`. On Windows, the executable is `ai-reminder.exe`.
+Open Channels in the desktop app to configure and test a destination. For watching existing session files, use `termping watch --sources codex`. To enable persistent queuing, run `termping daemon start`. On Windows, the executable is `termping.exe`.
 
 ## Build and verify
 

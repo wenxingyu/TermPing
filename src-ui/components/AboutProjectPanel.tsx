@@ -54,7 +54,7 @@ export default function AboutProjectPanel({ currentVersion, updateState, runUpda
           <div>
             <p className="sidebar-kicker">{t('aboutProject.projectLabel')}</p>
             <h3 className="display-font mt-3 text-[30px] leading-tight tracking-[-0.02em]">
-              AI CLI Notify
+              TermPing
             </h3>
             <p className="mt-3 max-w-[680px] text-sm leading-relaxed text-muted">
               {t('aboutProject.projectDesc')}

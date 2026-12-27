@@ -1,5 +1,5 @@
 export type ThemeMode = 'light' | 'dark' | 'system';
-const key = 'ai-notify-theme';
+const key = 'termping-theme';
 export function readTheme(): ThemeMode {
   try {
     const value = localStorage.getItem(key);

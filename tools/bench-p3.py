@@ -50,7 +50,7 @@ def process_sample(process):
 
 
 def run_case(command, count, idle_seconds, idle_samples, turns):
-    with tempfile.TemporaryDirectory(prefix="ai-notify-p3-") as directory:
+    with tempfile.TemporaryDirectory(prefix="termping-p3-") as directory:
         home = Path(directory)
         root = home / ".codex" / "sessions"
         root.mkdir(parents=True)
@@ -73,10 +73,13 @@ def run_case(command, count, idle_seconds, idle_samples, turns):
                if key.upper() in {"PATH", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC",
                                   "PATHEXT", "TEMP", "TMP", "LD_LIBRARY_PATH", "LANG"}}
         env.update(HOME=str(home), USERPROFILE=str(home), APPDATA=str(home),
-                   AI_CLI_COMPLETE_NOTIFY_DATA_DIR=str(data),
-                   AI_CLI_COMPLETE_NOTIFY_ENV_PATH=str(data / "empty.env"),
+                   TERMPING_DATA_DIR=str(data),
+                   TERMPING_ENV_PATH=str(data / "empty.env"),
                    CODEX_FOLLOW_TOP_N=str(count), CODEX_SEED_CATCHUP_MS="0",
                    CODEX_WATCH_BACKEND="sessions")
+        if command[0] == "node":
+            for suffix in ("DATA_DIR", "ENV_PATH"):
+                env["AI_CLI_COMPLETE_NOTIFY_" + suffix] = env.pop("TERMPING_" + suffix)
         with subprocess.Popen([*command, "watch", "--sources", "codex", "--quiet"],
                               cwd=home, env=env, stdin=subprocess.DEVNULL,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:

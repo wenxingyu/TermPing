@@ -371,7 +371,7 @@ fn dispatch(
             let source = request.payload["source"].as_str().unwrap_or("claude");
             let title = request.payload["title"]
                 .as_str()
-                .unwrap_or("AI CLI daemon test");
+                .unwrap_or("TermPing daemon test");
             if !outbox::valid_id(source) || title.len() > 1024 {
                 return Err(invalid("invalid test notification"));
             }

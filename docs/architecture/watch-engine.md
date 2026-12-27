@@ -10,7 +10,7 @@
 | `notify-sources::WatchSessions` | 按来源维护工具周期、显式确认、Fork 历史、子任务屏蔽和静默窗口，由 Watch 引擎统一发出 Core 标准事件。 |
 | `notify-cli` | 有界队列连接 Core 的通知结果和投递线程，继续使用 P1 与 Hook 共享的持久通知 Claim。 |
 
-默认对账为 30 秒。`--interval-ms` 的默认值和取值兼容保留，较大的显式值延长兜底间隔。`AI_CLI_COMPLETE_NOTIFY_WATCH_RECONCILE_MS` 可指定 1 秒至 24 小时的对账周期。空闲时等待文件事件、Source 定时器或对账计时器。后端失败的最大重试间隔为 30 秒。
+默认对账为 30 秒。`--interval-ms` 的默认值和取值兼容保留，较大的显式值延长兜底间隔。`TERMPING_WATCH_RECONCILE_MS` 可指定 1 秒至 24 小时的对账周期。空闲时等待文件事件、Source 定时器或对账计时器。后端失败的最大重试间隔为 30 秒。
 
 每文件每轮最多读取 2 MiB，单行上限 4 MiB，Gemini 快照上限 32 MiB。一次最多处理 64 个文件批次。Codex 最多跟随 1,024 个 Session，未选中的游标在对账时检查 10 分钟期限，达到容量时优先逐出旧游标。进程重启走受限 seed 和 Codex catch-up，通知成功指纹单独持久化。
 

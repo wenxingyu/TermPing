@@ -18,7 +18,7 @@ pub enum Action {
 
 fn label(profile: &Profile) -> String {
     format!(
-        "io.github.ai-reminder.{}",
+        "io.github.termping.{}",
         notify_ipc::path_key(&profile.paths.data_dir)
     )
 }
@@ -90,12 +90,12 @@ pub fn control(profile: &Profile, action: Action) -> io::Result<Value> {
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| profile.paths.home.join(".config"));
     let file = config.join("systemd/user").join(&unit);
-    let marker = format!("# AI CLI Notify managed {id}");
+    let marker = format!("# TermPing managed {id}");
     let mut installed = own(&file, &marker)?;
     match action {
         Action::Install => {
             fs::create_dir_all(&profile.paths.data_dir)?;
-            let contents = format!("{marker}\n[Unit]\nDescription=AI CLI Notify daemon\n[Service]\nType=simple\nExecStart={} daemon serve --data-dir {}\nWorkingDirectory={}\nRestart=on-failure\nRestartSec=2\n[Install]\nWantedBy=default.target\n", systemd_quote(path(&profile.paths.exe)?), systemd_quote(path(&profile.paths.data_dir)?), systemd_quote(path(&profile.paths.cwd)?));
+            let contents = format!("{marker}\n[Unit]\nDescription=TermPing daemon\n[Service]\nType=simple\nExecStart={} daemon serve --data-dir {}\nWorkingDirectory={}\nRestart=on-failure\nRestartSec=2\n[Install]\nWantedBy=default.target\n", systemd_quote(path(&profile.paths.exe)?), systemd_quote(path(&profile.paths.data_dir)?), systemd_quote(path(&profile.paths.cwd)?));
             notify_storage::write(&file, contents.as_bytes())?;
             command("systemctl", &["--user", "daemon-reload"])?;
             command("systemctl", &["--user", "enable", &unit])?;
@@ -144,7 +144,7 @@ pub fn control(profile: &Profile, action: Action) -> io::Result<Value> {
         .home
         .join("Library/LaunchAgents")
         .join(format!("{id}.plist"));
-    let marker = format!("<!-- AI CLI Notify managed {id} -->");
+    let marker = format!("<!-- TermPing managed {id} -->");
     let domain = format!("gui/{}", unsafe { libc::geteuid() });
     let service = format!("{domain}/{id}");
     let mut installed = own(&file, &marker)?;
@@ -228,7 +228,7 @@ pub fn control(profile: &Profile, action: Action) -> io::Result<Value> {
         .unwrap_or_else(|| "C:\\Windows".into())
         .join("System32/schtasks.exe");
     let program = path(&program)?;
-    let marker = format!("AI CLI Notify managed {id}");
+    let marker = format!("TermPing managed {id}");
     let inspect = || -> io::Result<Option<String>> {
         let response = output(program, &["/Query", "/TN", &id, "/XML"])?;
         if !response.status.success() {

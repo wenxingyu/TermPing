@@ -9,9 +9,9 @@ use std::path::{Path, PathBuf};
 
 pub(crate) struct Deepseek;
 const ID: SourceId = SourceId::Deepseek;
-const PACKAGE: &str = "ai-cli-complete-notify-deepseek-plugin";
+const PACKAGE: &str = "termping-deepseek-plugin";
 const SOURCE: &str = include_str!("../bridges/deepseek.js");
-const PATCH: &str = "# ai-cli-complete-notify:deepseek-plugin:v1\n- insert:\n    - id: ai-cli-complete-notify-deepseek\n      name: ai-cli-complete-notify-deepseek-plugin\n";
+const PATCH: &str = "# termping:deepseek-plugin:v1\n- insert:\n    - id: termping-deepseek\n      name: termping-deepseek-plugin\n";
 const FILES: [&str; 3] = ["index.js", "cordis.patch.yml", "package.json"];
 
 impl SourceAdapter for Deepseek {
@@ -159,7 +159,7 @@ fn install_command(ctx: &InstallContext) -> Result<String> {
 fn manifest() -> Value {
     json!({
         "name":PACKAGE, "version":"1.0.0", "type":"module", "main":"index.js",
-        "files":["index.js","cordis.patch.yml"], "aiCliCompleteNotify":"deepseek-plugin:v1",
+        "files":["index.js","cordis.patch.yml"], "termPing":"deepseek-plugin:v1",
         "dsh":{"bundle":{"patch":"./cordis.patch.yml"}}
     })
 }

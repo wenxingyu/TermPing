@@ -6,18 +6,8 @@ use std::{
     sync::LazyLock,
 };
 
-pub const DATA_KEYS: [&str; 4] = [
-    "AI_CLI_COMPLETE_NOTIFY_DATA_DIR",
-    "AICLI_COMPLETE_NOTIFY_DATA_DIR",
-    "TASKPULSE_DATA_DIR",
-    "AI_REMINDER_DATA_DIR",
-];
-pub const ENV_KEYS: [&str; 4] = [
-    "AI_CLI_COMPLETE_NOTIFY_ENV_PATH",
-    "AICLI_COMPLETE_NOTIFY_ENV_PATH",
-    "TASKPULSE_ENV_PATH",
-    "AI_REMINDER_ENV_PATH",
-];
+pub const DATA_KEYS: [&str; 1] = ["TERMPING_DATA_DIR"];
+pub const ENV_KEYS: [&str; 1] = ["TERMPING_ENV_PATH"];
 
 static LINE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?m)^[\t ]*(?:export[\t ]+)?([\w.-]+)(?:[\t ]*=[\t ]*|:[\t ]+)(('(\\'|[^'])*'|"(\\"|[^"])*"|`(\\`|[^`])*`|[^#\r\n]+)?)[\t ]*(?:#.*)?$"#).expect("dotenv grammar")

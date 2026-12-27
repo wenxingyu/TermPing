@@ -1,4 +1,4 @@
-// ai-cli-complete-notify:deepseek-plugin:v1
+// termping:deepseek-plugin:v1
 import { spawn } from 'node:child_process';
 const createRuntime = function createDeepseekRuntime({ send, getCwd, getGoal } = {}) {
   const sessions = new WeakMap();
@@ -149,13 +149,13 @@ const createTransport = function createDeepseekTransport({ command, args, spawnP
     },
   };
 };
-export const name = 'ai-cli-complete-notify-deepseek-plugin';
+export const name = 'termping-deepseek-plugin';
 export const inject = ['workingDirectory'];
 export function apply(ctx) {
   const transport = createTransport({
     ...__NOTIFY_COMMAND__,
     spawnProcess: spawn,
-    env: { ...process.env, AI_CLI_COMPLETE_NOTIFY_DESKTOP_STDOUT: '0' },
+    env: { ...process.env, TERMPING_DESKTOP_STDOUT: '0' },
   });
   const runtime = createRuntime({
     send: (payload) => transport.send(payload),

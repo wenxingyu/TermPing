@@ -548,7 +548,7 @@ mod tests {
             ]);
             let paths = Paths::resolve(
                 temp.path().to_owned(),
-                temp.path().join("ai-reminder"),
+                temp.path().join("termping"),
                 temp.path().to_owned(),
                 &env,
                 false,

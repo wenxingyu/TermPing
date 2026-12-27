@@ -34,10 +34,10 @@ mkdirSync(binaries, { recursive: true });
 
 function runtime(triple) {
   const cross = explicitTarget !== undefined;
-  run('cargo', ['build', '--locked', '-p', 'notify-cli', '--bin', 'ai-reminder', ...(!debug ? ['--release'] : []), ...(cross ? ['--target', triple] : [])]);
+  run('cargo', ['build', '--locked', '-p', 'notify-cli', '--bin', 'termping', ...(!debug ? ['--release'] : []), ...(cross ? ['--target', triple] : [])]);
   const extension = triple.includes('-windows-') ? '.exe' : '';
-  const input = path.join(metadata.target_directory, ...(cross ? [triple] : []), profile, `ai-reminder${extension}`);
-  const output = path.join(binaries, `ai-reminder-${triple}${extension}`);
+  const input = path.join(metadata.target_directory, ...(cross ? [triple] : []), profile, `termping${extension}`);
+  const output = path.join(binaries, `termping-${triple}${extension}`);
   copyFileSync(input, output);
   if (!extension) chmodSync(output, 0o755);
   return output;
@@ -46,7 +46,7 @@ function runtime(triple) {
 if (target === 'universal-apple-darwin') {
   const intel = runtime('x86_64-apple-darwin');
   const arm = runtime('aarch64-apple-darwin');
-  run('lipo', ['-create', intel, arm, '-output', path.join(binaries, 'ai-reminder-universal-apple-darwin')]);
+  run('lipo', ['-create', intel, arm, '-output', path.join(binaries, 'termping-universal-apple-darwin')]);
 } else {
   runtime(target);
 }
@@ -62,7 +62,7 @@ if (action === 'portable') {
   const build = path.join(desktop.target_directory, ...(explicitTarget ? [explicitTarget] : []), profile);
   const output = path.join(root, 'artifacts', 'p6', 'portable', target);
   mkdirSync(output, { recursive: true });
-  for (const name of ['ai-cli-notify.exe', 'ai-reminder.exe']) {
+  for (const name of ['termping-desktop.exe', 'termping.exe']) {
     copyFileSync(path.join(build, name), path.join(output, name));
   }
   copyFileSync(path.join(root, 'LICENSE'), path.join(output, 'LICENSE'));

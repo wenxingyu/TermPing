@@ -49,14 +49,14 @@ impl Paths {
             .map(|p| cwd.join(p))
             .or_else(|| {
                 env.nonempty("APPDATA")
-                    .map(|p| cwd.join(p).join("ai-cli-complete-notify"))
+                    .map(|p| cwd.join(p).join("termping"))
             })
-            .unwrap_or_else(|| home.join(".ai-cli-complete-notify"));
+            .unwrap_or_else(|| home.join(".termping"));
         let parent = exe.parent().unwrap_or(&cwd);
         let beside = parent.join(".env");
         let here = cwd.join(".env");
         let data = data_dir.join(".env");
-        let packaged = env.get("AI_CLI_COMPLETE_NOTIFY_PACKAGED") == Some("1")
+        let packaged = env.get("TERMPING_PACKAGED") == Some("1")
             || macos
                 && [".app/Contents/Resources/", ".app/Contents/MacOS/"]
                     .into_iter()

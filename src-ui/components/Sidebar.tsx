@@ -44,9 +44,7 @@ export default function Sidebar({
           <div className="flex items-center gap-2.5">
             <img src={logo} alt="" width={48} height={48} className="shrink-0" />
             <h1 className="sidebar-title">
-              AI CLI
-              <br />
-              Notify
+              TermPing
             </h1>
             <button type="button" onClick={() => onNavigate('about-project')}
               aria-label={hasUpdate ? t('aboutProject.update.newVersionHint') : t('section.aboutProject.title')}

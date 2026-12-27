@@ -4,28 +4,28 @@
 
 | 产物 | 入口 |
 | --- | --- |
-| Windows NSIS | 当前用户安装。运行开始菜单中的 `ai-cli-notify`。安装版和便携版都使用 WebView2。 |
-| Windows 便携 ZIP | 解压到固定目录，运行 `ai-cli-notify.exe`。保留同目录的 `ai-reminder.exe`。 |
-| Windows CLI/Daemon ZIP | 解压并将目录加入 PATH。主命令是 `ai-reminder.exe`，`notify-hook.exe` 用于旧集成和独立收件箱。Daemon 通过 `ai-reminder.exe daemon` 提供。 |
+| Windows NSIS | 当前用户安装。运行开始菜单中的 `TermPing`。安装版和便携版都使用 WebView2。 |
+| Windows 便携 ZIP | 解压到固定目录，运行 `termping-desktop.exe`。保留同目录的 `termping.exe`。 |
+| Windows CLI/Daemon ZIP | 解压并将目录加入 PATH。主命令是 `termping.exe`，`termping-hook.exe` 用于旧集成和独立收件箱。Daemon 通过 `termping.exe daemon` 提供。 |
 
 Windows x64 的 P7 候选包为本地未签名构建。核对同批次的 SHA-256 后试用。CLI 和便携 ZIP 含第三方许可文本归档。评审 NSIS 时使用同批次的 `third-party-notices.zip` 和桌面 SBOM。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\ai-cli-notify-2.21.0-windows-x64-setup.exe
+Get-FileHash -Algorithm SHA256 .\termping-2.21.0-windows-x64-setup.exe
 Get-Content .\SHA256SUMS
 ```
 
 ## 用户配置与迁移
 
-1. 用旧入口执行 `paths` 和 `env-status`，记录 settings、状态及生效的 ENV 路径。备份数据目录和实际使用的 Source Hook/插件配置。先停止旧 Watch 和后台服务，避免两套引擎同时投递。
-2. 安装或解压到固定路径，用新入口执行 `paths`。默认使用 `APPDATA/ai-cli-complete-notify` 或 `~/.ai-cli-complete-notify`。数据目录可由 `AI_CLI_COMPLETE_NOTIFY_DATA_DIR` 显式定位。旧路径变量和特定打包场景的顺序见[兼容性契约](../migration/compatibility.md)。
-3. 在同一用户数据根下复用 `settings.json`，或将其复制至新根。旧配置读取时会归一化，通过保存写入 v2 配置。遇到迁移内容时保留原文件字节备份及未知字段。用 `env-status` 核对首个生效的 ENV 文件。旧版二进制旁的 `.env` 需复制到明确指定的新路径，或用 `AI_CLI_COMPLETE_NOTIFY_ENV_PATH` 指向原文件。
-4. 对使用的每个来源先执行 `ai-reminder hooks preview --target <source>`，再执行 `ai-reminder hooks install --target <source>` 和 `ai-reminder hooks status --target <source>`。Hook 使用绝对可执行路径。原程序位于旧目录或移动便携目录后，应重新登记。Codex 等需要客户端信任确认的来源按宿主提示操作。Windows NSIS 安装完成后会自动执行 `ai-reminder hooks update`，只更新已有集成。单独更新 Claude 可执行 `ai-reminder hooks update --target claude`，旧版只有 `Stop` 的配置会自动补齐 `Notification`。更新会保留每个来源原有的 `--data-dir` 和 `--daemon-endpoint`，命令行显式传入的参数优先。DeepSeek 插件存放在数据目录内，使用自定义目录时需指定该目录才能发现插件。
-5. 如需持久队列，执行 `ai-reminder daemon start` 和 `ai-reminder daemon health`。设置更新后用 `ai-reminder daemon reload-config` 刷新。用应用的「测试」按钮或实际客户端完整回合验证送达。
+1. 用旧入口执行 `paths` 和 `env-status`，记录 settings、状态及生效的 ENV 路径。备份数据目录和实际使用的 Source Hook/插件配置。切换到 TermPing 前，用原程序执行 `hooks uninstall` 卸载旧 Hook。先停止旧 Watch 和后台服务，避免两套引擎同时投递。
+2. 安装或解压到固定路径，用新入口执行 `paths`。默认使用 `APPDATA/termping` 或 `~/.termping`。数据目录可由 `TERMPING_DATA_DIR` 显式定位。TermPing 不自动迁移旧版配置或 Hook。
+3. 在同一用户数据根下复用 `settings.json`，或将其复制至新根。旧配置读取时会归一化，通过保存写入 v2 配置。遇到迁移内容时保留原文件字节备份及未知字段。用 `env-status` 核对首个生效的 ENV 文件。旧版二进制旁的 `.env` 需复制到明确指定的新路径，或用 `TERMPING_ENV_PATH` 指向原文件。
+4. 对使用的每个来源先执行 `termping hooks preview --target <source>`，再执行 `termping hooks install --target <source>` 和 `termping hooks status --target <source>`。Hook 使用绝对可执行路径。原程序位于旧目录或移动便携目录后，应重新登记。Codex 等需要客户端信任确认的来源按宿主提示操作。Windows NSIS 安装完成后会自动执行 `termping hooks update`，只更新已有集成。单独更新 Claude 可执行 `termping hooks update --target claude`，旧版只有 `Stop` 的配置会自动补齐 `Notification`。更新会保留每个来源原有的 `--data-dir` 和 `--daemon-endpoint`，命令行显式传入的参数优先。DeepSeek 插件存放在数据目录内，使用自定义目录时需指定该目录才能发现插件。
+5. 如需持久队列，执行 `termping daemon start` 和 `termping daemon health`。设置更新后用 `termping daemon reload-config` 刷新。用应用的「测试」按钮或实际客户端完整回合验证送达。
 
 旧名称的 NSIS 安装版在 Windows 中有独立的安装记录。切换前退出旧版并关闭旧版的开机自启动，切换后可在新版中重新开启。
 
-Windows NSIS 升级前会关闭安装目录中的 `ai-cli-notify.exe` 和 `ai-reminder.exe`，包括托盘和后台 Daemon。旧卸载程序没有声明能保留 Hook 时，安装包直接原地升级。支持保留 Hook 的版本也可以选择先卸载再安装。只有单独卸载时才会执行 `ai-reminder hooks uninstall`，清理本应用管理的 Hook，保留第三方命令。
+Windows NSIS 升级前会关闭安装目录中的 `termping-desktop.exe` 和 `termping.exe`，包括托盘和后台 Daemon。旧卸载程序没有声明能保留 Hook 时，安装包直接原地升级。支持保留 Hook 的版本也可以选择先卸载再安装。只有单独卸载时才会执行 `termping hooks uninstall`，清理本应用管理的 Hook，保留第三方命令。
 
 批量更新或卸载遇到无法读取的配置时会继续处理其他来源，最后返回非零退出码。加上 `--json` 可以在 `failed` 中查看失败的来源及原因。若同一来源的多条 Hook 指向不同数据目录或 Daemon 地址，更新会保留原配置并报告冲突。确认所需参数后，可用 `hooks install --target <source>` 重新登记。
 

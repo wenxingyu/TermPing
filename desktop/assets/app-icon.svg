@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 100 100">
+  <title>AI CLI Notify</title>
+  <g fill="#103D3D">
+    <path d="M50 1C71 1 82 1 90.5 9.5S99 29 99 50 99 82 90.5 90.5 71 99 50 99 18 99 9.5 90.5 1 71 1 50 1 18 9.5 9.5 29 1 50 1Z"/>
+    <path fill="#FFF8E9" d="M32 22H68Q84 22 84 38V57Q84 73 68 73H47L31 84Q28 86 28 82V73Q16 71 16 58V38Q16 22 32 22Z"/>
+    <path fill="none" stroke="#103D3D" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" d="m33 37 11 11-11 11m20 0h13"/>
+    <circle cx="77" cy="24" r="15"/>
+    <circle fill="#FF794D" cx="77" cy="24" r="10"/>
+  </g>
+</svg>

@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 pub(crate) struct Antigravity;
 const ID: SourceId = SourceId::Antigravity;
-pub(super) const NAME: &str = "ai-cli-complete-notify";
+pub(super) const NAME: &str = "termping";
 
 impl SourceAdapter for Antigravity {
     fn source_id(&self) -> SourceId {

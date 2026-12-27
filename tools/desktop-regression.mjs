@@ -123,7 +123,7 @@ function fixture({ initial, scenario }) {
   const shellResult = (result) => ({ stdout: typeof result === 'string' ? result : JSON.stringify(result), stderr: '', code: 0 });
   const startup = { autostartEnabled: false, autostartSupported: true, silentStartRequested: false, autostartError: null };
   const summary = { ok: true, summary: 'Fixture summary', notification: { results: [{ ok: true, channel: 'webhook' }] } };
-  const preview = '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"ai-reminder notify"}]}]}}';
+  const preview = '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"termping notify"}]}]}}';
   const applyWatch = (flag) => { running = flag; return { running, daemonReachable: true, lines: [`[watch] ${flag ? 'started' : 'stopped'}`] }; };
   async function invoke(command, args = {}) {
     calls.push({ command, args });
@@ -195,7 +195,8 @@ function fixture({ initial, scenario }) {
   };
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: (_event, id) => callbacks.delete(id) };
   window.__desktopFixture = { calls, emit, snapshot, patch, upcoming, watch: (flag) => { running = flag; } };
-  localStorage.setItem('ai-notify-theme', scenario.theme);
+  localStorage.setItem('ai-notify-theme', scenario.theme); // Upstream baseline
+  localStorage.setItem('termping-theme', scenario.theme);
 }
 
 function compare(first, second) {
@@ -290,6 +291,10 @@ async function behavior(browser, url) {
   const { context, page, errors } = await browserState(browser, url, { width: 1280, height: 860, lang: 'en', theme: 'dark', expanded: true });
   const actions = [];
   await page.locator('#quick-start-title').waitFor();
+  assert.equal(await page.title(), 'TermPing');
+  assert.equal((await page.locator('.sidebar-title').innerText()).trim(), 'TermPing');
+  await page.getByText('Terminal Task Notifications', { exact: true }).waitFor();
+  actions.push('TermPing window title and sidebar');
   await page.waitForFunction(() => window.__desktopFixture.calls.some(({ command }) => command === 'desktop_watch_start'));
   await navigate(page, 'integrations');
   await page.locator('.sidebar-shell label.switch').first().click();
@@ -325,6 +330,7 @@ async function behavior(browser, url) {
   }
   await page.locator('.sidebar-shell select').selectOption('zh-CN');
   await page.waitForFunction(() => window.__desktopFixture.snapshot().config.ui.language === 'zh-CN');
+  await page.getByText('终端任务提醒助手', { exact: true }).waitFor();
   if (windows) {
     const group = page.getByRole('group', { name: '桌面通知停留时间' });
     await group.waitFor();
@@ -342,7 +348,7 @@ async function behavior(browser, url) {
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
   actions.push('light and system theme');
   await navigate(page, 'about-project');
-  await page.locator('main').getByRole('heading', { name: 'AI CLI Notify', exact: true }).waitFor();
+  await page.locator('main').getByRole('heading', { name: 'TermPing', exact: true }).waitFor();
   await page.getByText('You are using the latest public version.').waitFor();
   await page.getByRole('button', { name: 'Open project repo' }).click();
   await page.waitForFunction(() => window.__desktopFixture.calls.some(({ command, args }) =>

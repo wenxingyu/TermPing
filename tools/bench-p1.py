@@ -58,8 +58,8 @@ def sample(workload, directory):
             "temp", "tmp", "ld_library_path", "lang"}
     env = {k: v for k, v in os.environ.items() if k.lower() in keys}
     env.update(HOME=str(root), USERPROFILE=str(root), APPDATA=str(root),
-               AI_CLI_COMPLETE_NOTIFY_DATA_DIR=str(root),
-               AI_CLI_COMPLETE_NOTIFY_ENV_PATH=str(root / "empty.env"))
+               TERMPING_DATA_DIR=str(root),
+               TERMPING_ENV_PATH=str(root / "empty.env"))
     start = time.perf_counter_ns()
     with subprocess.Popen([str(binary), *workload], cwd=root, env=env, stdin=subprocess.DEVNULL,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:

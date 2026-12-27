@@ -122,11 +122,7 @@ pub(crate) fn configuration(profile: &Profile, spec: &Spec) -> (Options, Duratio
         spec.interval_ms.max(500)
     };
     let reconcile_every = Duration::from_millis(
-        read_ms(
-            "AI_CLI_COMPLETE_NOTIFY_WATCH_RECONCILE_MS",
-            interval.max(30_000),
-        )
-        .clamp(1000, 86_400_000),
+        read_ms("TERMPING_WATCH_RECONCILE_MS", interval.max(30_000)).clamp(1000, 86_400_000),
     );
 
     (options, reconcile_every)

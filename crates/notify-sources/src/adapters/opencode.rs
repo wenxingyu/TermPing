@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 pub(crate) struct Opencode;
 const ID: SourceId = SourceId::Opencode;
-const PREFIX: &str = "// ai-cli-complete-notify:opencode-plugin";
+const PREFIX: &str = "// termping:opencode-plugin";
 const TEMPLATE: &str = include_str!("../bridges/opencode.js");
 
 fn managed(bytes: &[u8], ctx: &InstallContext) -> bool {
@@ -36,7 +36,7 @@ impl SourceAdapter for Opencode {
     }
     fn settings_path(&self, ctx: &InstallContext) -> PathBuf {
         ctx.root("OPENCODE_CONFIG_DIR", ".config/opencode")
-            .join("plugins/ai-cli-complete-notify.js")
+            .join("plugins/termping.js")
     }
     fn executables(&self) -> &[&str] {
         &["opencode"]

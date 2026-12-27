@@ -370,7 +370,7 @@ mod tests {
         let env = Environment::default();
         let paths = Paths::resolve(
             root.to_path_buf(),
-            root.join("ai-reminder"),
+            root.join("termping"),
             root.to_path_buf(),
             &env,
             cfg!(target_os = "macos"),

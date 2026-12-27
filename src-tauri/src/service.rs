@@ -9,8 +9,7 @@ use notify_types::{now_ms, Event, EventKind, Origin, Task};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::{
-    fs,
-    io,
+    fs, io,
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -181,9 +180,9 @@ impl DesktopService {
     pub fn system() -> io::Result<Self> {
         let (mut paths, _) = Paths::bootstrap()?;
         let filename = if cfg!(windows) {
-            "ai-reminder.exe"
+            "termping.exe"
         } else {
-            "ai-reminder"
+            "termping"
         };
         paths.exe = paths.exe.with_file_name(filename);
         if paths.explicit_env.is_none() {
@@ -728,9 +727,9 @@ mod tests {
     fn runtime() -> PathBuf {
         let exe = std::env::current_exe().unwrap();
         let binary = if cfg!(windows) {
-            "ai-reminder.exe"
+            "termping.exe"
         } else {
-            "ai-reminder"
+            "termping"
         };
         let staged = exe.parent().unwrap().parent().unwrap().join(binary);
         assert!(
@@ -738,6 +737,30 @@ mod tests {
             "prepare the bundled Rust runtime before desktop tests: {staged:?}"
         );
         staged
+    }
+
+    #[test]
+    fn termping_desktop_bundles_the_cli_under_a_distinct_name() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(config["productName"], "TermPing");
+        assert_eq!(config["app"]["windows"][0]["title"], "TermPing");
+        assert_eq!(config["identifier"], "io.github.wenxingyu.termping");
+        assert_eq!(env!("CARGO_PKG_NAME"), "termping-desktop");
+        let cli = runtime();
+        assert_eq!(cli.file_stem().unwrap(), "termping");
+        assert_eq!(
+            config["bundle"]["externalBin"],
+            json!(["binaries/termping"])
+        );
+        let output = std::process::Command::new(cli)
+            .arg("--help")
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert!(String::from_utf8(output.stdout)
+            .unwrap()
+            .contains("TermPing"));
     }
 
     #[test]
@@ -800,7 +823,7 @@ mod tests {
         assert!(service
             .hook_preview(SourceId::Codex)
             .unwrap()
-            .contains("ai-reminder"));
+            .contains("termping"));
         assert!(service.hook_action(HookAction::Install, SourceId::Codex).ok);
         assert_eq!(
             service.hooks_status(Some(SourceId::Codex))["codex"]["installed"],

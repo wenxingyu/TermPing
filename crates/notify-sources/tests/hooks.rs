@@ -9,7 +9,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-const EXE: &str = env!("CARGO_BIN_EXE_notify-hook");
+const EXE: &str = env!("CARGO_BIN_EXE_termping-hook");
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures");
 
 fn context(dir: &Path, platform: Platform) -> InstallContext {
@@ -205,15 +205,38 @@ fn customized_deepseek_bundle_is_preserved_as_a_unit() {
 }
 
 #[test]
+fn termping_does_not_claim_or_remove_hooks_from_a_different_installation() {
+    let root = tempfile::tempdir().unwrap();
+    let ctx = context(root.path(), Platform::current());
+    let source = adapter(SourceId::Claude);
+    let path = source.settings_path(&ctx);
+    let old = root.path().join("ai-reminder.exe");
+    let command = format!(r#""{}" notify --source claude --from-hook"#, old.display());
+    write(
+        &path,
+        json!({"hooks":{"Stop":[{"matcher":"","hooks":[
+            {"type":"command","command":command}
+        ]}]}}),
+    );
+    assert!(!source.hook_status(&ctx).unwrap().installed);
+    assert!(source.install_hooks(&ctx).unwrap().installed);
+    source.uninstall_hooks(&ctx).unwrap();
+    assert_eq!(
+        installed_file(&path)["hooks"]["Stop"][0]["hooks"][0]["command"],
+        command
+    );
+}
+
+#[test]
 fn legacy_gemini_and_claude_handlers_keep_matcher_and_options() {
     let root = tempfile::tempdir().unwrap();
     let ctx = context(root.path(), Platform::current());
     for (id, event) in [(SourceId::Claude, "Stop"), (SourceId::Gemini, "AfterAgent")] {
         let source = adapter(id);
         let path = source.settings_path(&ctx);
-        let legacy = root.path().join("ai-reminder.js");
+        let legacy = root.path().join("termping");
         let command = format!(
-            "node \"{}\" notify --source {id} --from-hook --force",
+            "\"{}\" notify --source {id} --from-hook --force",
             legacy.display()
         );
         write(
@@ -247,9 +270,9 @@ fn gemini_detects_and_migrates_legacy_after_agent_in_both_shapes() {
     let ctx = context(root.path(), Platform::current());
     let source = adapter(SourceId::Gemini);
     let path = source.settings_path(&ctx);
-    let legacy_script = root.path().join("ai-reminder.js");
+    let legacy_script = root.path().join("termping");
     let command = format!(
-        "node \"{}\" notify --source gemini --from-hook --force",
+        "\"{}\" notify --source gemini --from-hook --force",
         legacy_script.display()
     );
     let mut foreign = json!({"type":"command","command":"other tool","timeout":7});
@@ -906,9 +929,9 @@ fn maintenance_recovers_native_hook_arguments_after_the_executable_moves() {
     let root = tempfile::tempdir().unwrap();
     let mut old = context(root.path(), Platform::current());
     old.executable = root.path().join("previous install").join(if cfg!(windows) {
-        "ai-reminder.exe"
+        "termping.exe"
     } else {
-        "ai-reminder"
+        "termping"
     });
     old.transport = Transport::Daemon(if cfg!(windows) {
         PathBuf::from(r"\\.\pipe\custom-notify")

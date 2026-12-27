@@ -83,8 +83,8 @@ class Profile:
             "PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "TMPDIR", "LANG"
         }}
         self.env.update(HOME=str(root), USERPROFILE=str(root), APPDATA=str(root),
-                        AI_CLI_COMPLETE_NOTIFY_DATA_DIR=str(root),
-                        AI_CLI_COMPLETE_NOTIFY_ENV_PATH=str(root / "empty.env"))
+                        TERMPING_DATA_DIR=str(root),
+                        TERMPING_ENV_PATH=str(root / "empty.env"))
         (root / "empty.env").touch()
         channels = {name: {"enabled": False} for name in
                     ["webhook", "feishu", "desktop", "sound", "email", "telegram", "gotify"]}

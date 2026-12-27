@@ -139,7 +139,7 @@ def sbom(output, kind, version, target, inventory, edges, roots, files):
     for ref, package in sorted(inventory.items()):
         component = {"type": "library", "bom-ref": ref, "name": package["name"],
                      "version": package["version"], "purl": package.get("purl", ref),
-                     "properties": [{"name": "ai-cli-notify:dependency-graph", "value": package["scope"]}]}
+                     "properties": [{"name": "termping:dependency-graph", "value": package["scope"]}]}
         if package["license"]:
             license_name = package["license"]
             if not isinstance(license_name, str) or license_name.startswith("SEE LICENSE"):
@@ -151,21 +151,21 @@ def sbom(output, kind, version, target, inventory, edges, roots, files):
         if package["checksum"]:
             component["hashes"] = [{"alg": "SHA-256", "content": package["checksum"]}]
         if package.get("integrity"):
-            component["properties"].append({"name": "ai-cli-notify:npm-integrity", "value": package["integrity"]})
+            component["properties"].append({"name": "termping:npm-integrity", "value": package["integrity"]})
         if isinstance(package.get("repository"), str):
             repository = package["repository"].removeprefix("git+")
             if repository.startswith(("https://", "http://")):
                 component["externalReferences"] = [{"type": "vcs", "url": repository}]
         components.append(component)
 
-    ref = f"urn:ai-cli-notify:{kind}:{version}:{target}"
+    ref = f"urn:termping:{kind}:{version}:{target}"
     for path in files:
         components.append({"type": "file", "bom-ref": path.name, "name": path.name,
                            "hashes": [{"alg": "SHA-256", "content": sha256(path)}]})
     write_json(output, {
         "bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1,
         "metadata": {"component": {"type": "application", "bom-ref": ref,
-                                   "name": f"AI CLI Notify {kind}", "version": version,
+                                   "name": f"TermPing {kind}", "version": version,
                                    "licenses": [{"expression": "ISC"}]}},
         "components": components,
         "dependencies": [{"ref": ref, "dependsOn": sorted(set(roots) | {p.name for p in files})}]
@@ -225,7 +225,9 @@ def main():
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     version = json.loads((ROOT / "package.json").read_text(encoding="utf8"))["version"]
-    desktop_version = json.loads((ROOT / "src-tauri/tauri.conf.json").read_text(encoding="utf8"))["version"]
+    desktop_config = json.loads((ROOT / "src-tauri/tauri.conf.json").read_text(encoding="utf8"))
+    desktop_version = desktop_config["version"]
+    product = desktop_config["productName"]
     desktop_manifest = ROOT / "src-tauri/Cargo.toml"
     desktop_package = tomllib.loads(desktop_manifest.read_text(encoding="utf8"))["package"]
     desktop_name = desktop_package["name"]
@@ -239,14 +241,14 @@ def main():
     platform, bundle_formats = PLATFORMS[target]
     windows = "-windows-" in target
     extension = ".exe" if windows else ""
-    start = f"{desktop_name}-{version}-{platform}"
-    cli_files = [cli_path / f"{name}{extension}" for name in ("ai-reminder", "notify-hook")]
+    start = f"{product.lower()}-{version}-{platform}"
+    cli_files = [cli_path / f"{name}{extension}" for name in ("termping", "termping-hook")]
     desktop_binary = gui_path / f"{desktop_name}{extension}"
-    gui_sidecar = ROOT / "src-tauri/binaries" / f"ai-reminder-{target}{extension}"
+    gui_sidecar = ROOT / "src-tauri/binaries" / f"termping-{target}{extension}"
     desktop_files = [desktop_binary, gui_sidecar]
     installers = []
     for kind, (pattern, suffix) in bundle_formats.items():
-        bundle_pattern = f"{desktop_name}_{version}_{pattern}"
+        bundle_pattern = f"{product}_{version}_{pattern}"
         candidates = sorted((gui_path / "bundle" / kind).glob(bundle_pattern))
         if len(candidates) != 1:
             raise ValueError(f"Expected one {kind} bundle, found: {candidates}")
@@ -264,7 +266,7 @@ def main():
             with zipfile.ZipFile(archive_path, "w", zipfile.ZIP_DEFLATED,
                                  strict_timestamps=False) as archive:
                 for path in [*binaries, *documents]:
-                    archive.write(path, "ai-reminder.exe" if path == gui_sidecar else path.name)
+                    archive.write(path, "termping.exe" if path == gui_sidecar else path.name)
             archive_paths.append(archive_path)
     else:
         archive_path = output / f"{start}-cli-daemon.tar.gz"

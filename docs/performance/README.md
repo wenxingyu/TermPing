@@ -48,11 +48,11 @@ Watch 分别采样 36 个约 1 秒的窗口，整段时间覆盖低频对账。1
 ```powershell
 New-Item -ItemType Directory -Force artifacts/p7 | Out-Null
 cargo build --release --locked -p notify-cli -p notify-sources --bins
-python tools/bench-p7-hook.py target/release/ai-reminder.exe --samples 100 --cold-samples 25 --warmup 10 --output artifacts/p7/hook-serial.json
-python tools/bench-p1.py target/release/ai-reminder.exe --samples 100 --warmup 10 --output artifacts/p7/cli-process.json
+python tools/bench-p7-hook.py target/release/termping.exe --samples 100 --cold-samples 25 --warmup 10 --output artifacts/p7/hook-serial.json
+python tools/bench-p1.py target/release/termping.exe --samples 100 --warmup 10 --output artifacts/p7/cli-process.json
 cargo bench --locked -p notify-core --bench event_pipeline | Set-Content -Encoding utf8 artifacts/p7/core-pipeline.json
 cargo bench --locked -p notify-watch --bench watch_pipeline | Set-Content -Encoding utf8 artifacts/p7/watch-pipeline.json
-python tools/bench-p3.py target/release/ai-reminder.exe --idle-seconds 36 --idle-samples 36 --sessions 1 10 100 --output artifacts/p7/watch-process.json
+python tools/bench-p3.py target/release/termping.exe --idle-seconds 36 --idle-samples 36 --sessions 1 10 100 --output artifacts/p7/watch-process.json
 cargo test --release --locked -p notify-cli --test daemon daemon_release_benchmark -- --ignored --nocapture | Tee-Object -FilePath artifacts/p7/daemon-benchmark.log
 ```
 
@@ -69,7 +69,7 @@ cargo test --release --locked -p notify-cli --test daemon daemon_release_benchma
 
 原始样本由命令写到 `artifacts/p7`。归档摘要保留所有测试点的分位数和单位。 [实测摘要](p7-windows-x64.json)
 
-Strip 对照使用 `cargo rustc --locked --release -p notify-cli --bin ai-reminder -- -C strip=symbols`。两份 EXE 均为 10,558,464 字节，以每组 25 次和 5 次预热比较。热 `help` p95 从 93.490 ms 到 96.472 ms，热 `notify` 阈值拦截的 p95 从 99.553 ms 到 97.170 ms。两项时延变动方向不同且体积一致，发行构建保留原设置。额外保存 `reference-compare.json` 和 `strip-compare.json`。
+Strip 对照使用 `cargo rustc --locked --release -p notify-cli --bin termping -- -C strip=symbols`。两份 EXE 均为 10,558,464 字节，以每组 25 次和 5 次预热比较。热 `help` p95 从 93.490 ms 到 96.472 ms，热 `notify` 阈值拦截的 p95 从 99.553 ms 到 97.170 ms。两项时延变动方向不同且体积一致，发行构建保留原设置。额外保存 `reference-compare.json` 和 `strip-compare.json`。
 
 ## 启动开销分析（2026-12-25）
 
@@ -78,9 +78,9 @@ Windows 11 Pro x64 build 26200 同主机复测（Python `subprocess`，环境变
 | 进程 | 中位 p50 | p95 | 说明 |
 | --- | ---: | ---: | --- |
 | `cmd.exe /d /c exit` | 51.57 ms | 58.75 ms | 主机进程创建下限 |
-| `notify-hook.exe help`（1.26 MB） | 48.64 ms | 55.26 ms | 轻量二进制的启动参考 |
-| `ai-reminder.exe help`（默认 opt-level 3，10.55 MB） | 84.25 ms | 99.52 ms | 仅解析参数，不读配置或状态 |
-| `ai-reminder.exe help`（opt-level `"s"`，8.25 MB） | 77.71 ms | 90.40 ms | 同代码，体积减少 21.8% |
+| `termping-hook.exe help`（1.26 MB） | 48.64 ms | 55.26 ms | 轻量二进制的启动参考 |
+| `termping.exe help`（默认 opt-level 3，10.55 MB） | 84.25 ms | 99.52 ms | 仅解析参数，不读配置或状态 |
+| `termping.exe help`（opt-level `"s"`，8.25 MB） | 77.71 ms | 90.40 ms | 同代码，体积减少 21.8% |
 
 同代码 Release profile 对照（`tools/bench-p7-hook.py`，30 样本、5 预热、8 冷启动）：
 
@@ -90,6 +90,6 @@ Windows 11 Pro x64 build 26200 同主机复测（Python `subprocess`，环境变
 | daemon warm | 109.97 / 122.65 ms | 100.41 / 114.35 ms |
 | standalone new profile | 163.73 / 173.52 ms | 159.95 / 217.58 ms |
 
-基于以上同机证据，根 workspace 保留 `[profile.release] opt-level = "s"`（主要面向启动与二进制体积，当前二进制 8,252,928 字节，`notify-hook` 1,035,776 字节）。另外尝试过 `lto = "thin"`：二进制从 10,522,624 字节增至 10,723,840 字节，standalone warm p50 115.91 ms、daemon warm 114.11 ms，无改善并已回退。
+基于以上同机证据，根 workspace 保留 `[profile.release] opt-level = "s"`（主要面向启动与二进制体积，当前二进制 8,252,928 字节，`termping-hook` 1,035,776 字节）。另外尝试过 `lto = "thin"`：二进制从 10,522,624 字节增至 10,723,840 字节，standalone warm p50 115.91 ms、daemon warm 114.11 ms，无改善并已回退。
 
-结论：`opt-level = "s"` 带来约 7–9% 的启动/Hook 延迟改善，但 full hook p50 仍约 100–116 ms，高于 50 ms 目标。该主机单次 `CreateProcess` 基线已约 50 ms，`ai-reminder` 与轻量二进制的约 30–40 ms 差异主要与镜像大小/装载及主机防护扫描相关，不是通知逻辑本身。要在该环境达到 50 ms 全链路目标，需要独立轻量 Hook 前端或调整主机/扫描环境；后续改动应以同机 `cmd.exe` 基线归一化后对比。
+结论：`opt-level = "s"` 带来约 7–9% 的启动/Hook 延迟改善，但 full hook p50 仍约 100–116 ms，高于 50 ms 目标。该主机单次 `CreateProcess` 基线已约 50 ms，`termping` 与轻量二进制的约 30–40 ms 差异主要与镜像大小/装载及主机防护扫描相关，不是通知逻辑本身。要在该环境达到 50 ms 全链路目标，需要独立轻量 Hook 前端或调整主机/扫描环境；后续改动应以同机 `cmd.exe` 基线归一化后对比。

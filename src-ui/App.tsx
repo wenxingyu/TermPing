@@ -27,7 +27,7 @@ import CloseDialog from '@/components/CloseDialog';
 declare const __APP_VERSION__: string;
 
 const VERSION = __APP_VERSION__;
-const QUICK_START_DISMISSED_KEY = 'ai-notify-quick-start-dismissed';
+const QUICK_START_DISMISSED_KEY = 'termping-quick-start-dismissed';
 
 export default function App() {
   const { i18n } = useTranslation();

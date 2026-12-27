@@ -1,8 +1,8 @@
-# CLAUDE.md — AI CLI Notify Development Rules
+# CLAUDE.md — TermPing Development Rules
 
 ## Project Identity
 
-AI CLI Notify is a high-performance, cross-platform AI coding agent notification runtime.
+TermPing is a high-performance, cross-platform AI coding agent notification runtime.
 
 - Primary language: Rust
 - Desktop: Tauri 2 + React 18 + TypeScript

@@ -4,8 +4,8 @@ use std::path::PathBuf;
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "ai-reminder",
-    about = "AI CLI 完成提醒",
+    name = "termping",
+    about = "TermPing 终端任务提醒助手",
     disable_help_subcommand = true,
     args_override_self = true
 )]
@@ -76,7 +76,7 @@ pub enum DaemonAction {
     TestNotification {
         #[arg(long, default_value = "claude")]
         source: String,
-        #[arg(long, default_value = "AI CLI daemon test")]
+        #[arg(long, default_value = "TermPing daemon test")]
         title: String,
     },
     #[command(hide = true)]

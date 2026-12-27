@@ -46,7 +46,7 @@ use windows_sys::Win32::{
 
 pub fn endpoint(key: &str) -> io::Result<PathBuf> {
     Ok(PathBuf::from(format!(
-        r"\\.\pipe\ai-reminder-{}-{key}",
+        r"\\.\pipe\termping-{}-{key}",
         current_sid()?
     )))
 }

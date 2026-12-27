@@ -16,7 +16,7 @@ use std::{
 
 pub fn endpoint(key: &str) -> io::Result<PathBuf> {
     Ok(
-        PathBuf::from(format!("/tmp/ai-reminder-{}", unsafe { libc::geteuid() }))
+        PathBuf::from(format!("/tmp/termping-{}", unsafe { libc::geteuid() }))
             .join(format!("{key}.sock")),
     )
 }

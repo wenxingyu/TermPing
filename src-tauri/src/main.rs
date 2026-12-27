@@ -6,6 +6,6 @@ fn main() -> std::process::ExitCode {
     if let Some(status) = notify_channels::run_windows_popup() {
         return status;
     }
-    ai_cli_notify_lib::run();
+    termping_lib::run();
     std::process::ExitCode::SUCCESS
 }
