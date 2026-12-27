@@ -231,7 +231,7 @@ async function browserState(browser, url, scenario) {
   await context.addInitScript(fixture, { initial: defaults, scenario });
   for (const [repository, version] of [
     ['ZekerTop/ai-cli-complete-notify', baselineVersion],
-    ['wenxingyu/ai-cli-notify', projectVersion],
+    ['wenxingyu/TermPing', projectVersion],
   ]) {
     const tag = `v${version}`;
     await context.route(`https://api.github.com/repos/${repository}/releases/latest`, (route) => route.fulfill({
@@ -352,7 +352,7 @@ async function behavior(browser, url) {
   await page.getByText('You are using the latest public version.').waitFor();
   await page.getByRole('button', { name: 'Open project repo' }).click();
   await page.waitForFunction(() => window.__desktopFixture.calls.some(({ command, args }) =>
-    command === 'desktop_open' && args.target.url === 'https://github.com/wenxingyu/ai-cli-notify'));
+    command === 'desktop_open' && args.target.url === 'https://github.com/wenxingyu/TermPing'));
   actions.push('current project branding, repository link and release check');
   assert.deepEqual(errors, []);
   await context.close();

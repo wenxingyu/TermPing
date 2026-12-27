@@ -1,4 +1,4 @@
-const PROJECT_REPOSITORY = 'wenxingyu/ai-cli-notify';
+const PROJECT_REPOSITORY = 'wenxingyu/TermPing';
 
 export const PROJECT_URL = `https://github.com/${PROJECT_REPOSITORY}`;
 export const RELEASES_URL = `${PROJECT_URL}/releases`;

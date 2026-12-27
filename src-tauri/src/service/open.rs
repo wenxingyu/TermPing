@@ -14,11 +14,11 @@ pub(super) fn allowed_url(raw: &str) -> Option<url::Url> {
         && url.password().is_none()
         && (matches!(
             path,
-            "/wenxingyu/ai-cli-notify"
-                | "/wenxingyu/ai-cli-notify/releases"
+            "/wenxingyu/TermPing"
+                | "/wenxingyu/TermPing/releases"
                 | "/8liang"
                 | "/8liang/herdr-ai-notify"
-        ) || path.starts_with("/wenxingyu/ai-cli-notify/releases/tag/")))
+        ) || path.starts_with("/wenxingyu/TermPing/releases/tag/")))
     .then_some(url)
 }
 

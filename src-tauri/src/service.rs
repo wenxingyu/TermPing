@@ -950,9 +950,9 @@ mod tests {
     #[test]
     fn file_open_permission_does_not_allow_arbitrary_urls() {
         for url in [
-            "https://github.com/wenxingyu/ai-cli-notify",
-            "https://github.com/wenxingyu/ai-cli-notify/releases",
-            "https://github.com/wenxingyu/ai-cli-notify/releases/tag/v2.21.0",
+            "https://github.com/wenxingyu/TermPing",
+            "https://github.com/wenxingyu/TermPing/releases",
+            "https://github.com/wenxingyu/TermPing/releases/tag/v2.21.0",
         ] {
             assert!(allowed_url(url).is_some());
         }
