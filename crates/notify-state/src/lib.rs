@@ -5,7 +5,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
-    fs::{self, File},
+    fs::File,
     io,
     path::{Path, PathBuf},
     time::Duration,
@@ -169,9 +169,10 @@ impl Store {
 
     fn connection(&self) -> io::Result<Connection> {
         let database = self.path.with_extension("sqlite3");
-        if let Some(parent) = database.parent() {
-            fs::create_dir_all(parent)?;
-        }
+        // Different fingerprints can open a fresh database at the same time.
+        // SQLite can return BUSY immediately during the switch to WAL. Serialize
+        // setup across processes, releasing the lock before any delivery work.
+        let _setup = notify_storage::lock(&notify_storage::sibling(&database, ".init.lock")?)?;
         let mut conn = Connection::open(database).map_err(db_error)?;
         conn.busy_timeout(BUSY_TIMEOUT).map_err(db_error)?;
         conn.execute_batch("PRAGMA journal_mode=WAL;")
@@ -397,6 +398,33 @@ fn claim_lock_name(key: &str) -> String {
 mod tests {
     use super::claim_lock_name;
     use std::collections::HashSet;
+
+    #[test]
+    fn simultaneous_first_open_initializes_one_notification_database() {
+        let root = tempfile::tempdir().unwrap();
+        let store = super::Store::new(root.path().join("state.json"));
+        let start = std::sync::Barrier::new(12);
+        std::thread::scope(|scope| {
+            for _ in 0..12 {
+                scope.spawn(|| {
+                    start.wait();
+                    let db = store.connection().unwrap();
+                    let mode: String = db
+                        .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+                        .unwrap();
+                    assert_eq!(mode, "wal");
+                    let count: i64 = db
+                        .query_row(
+                            "SELECT COUNT(*) FROM meta WHERE key='legacy_imported'",
+                            [],
+                            |row| row.get(0),
+                        )
+                        .unwrap();
+                    assert_eq!(count, 1);
+                });
+            }
+        });
+    }
 
     #[test]
     fn claim_lock_files_are_bounded_shards_and_stable() {
