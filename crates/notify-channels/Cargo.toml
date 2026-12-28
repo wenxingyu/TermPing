@@ -22,7 +22,7 @@ base64 = "0.22"
 tempfile.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-x11rb = { version = "0.13", features = ["shape", "resource_manager"] }
+x11rb = { version = "0.13", features = ["randr", "render", "shape", "resource_manager", "xinerama"] }
 cosmic-text = "0.14"
 png = "0.18"
 rustix = { version = "1", features = ["event", "process"] }

@@ -295,6 +295,26 @@ async function stateScreens(browser, base, candidate) {
   return { loading: loading.percent, failure: failure.percent, close: close.percent };
 }
 
+async function checkSidebar(page) {
+  const sidebar = page.locator('.sidebar-shell');
+  const toggle = sidebar.locator('footer .sidebar-tools:last-child button:last-child');
+  for (let i = 0; i < 2; i++) {
+    await toggle.scrollIntoViewIfNeeded();
+    const fits = await sidebar.evaluate((el) => {
+      const left = el.getBoundingClientRect().left + el.clientLeft;
+      const right = left + el.clientWidth;
+      const controls = el.querySelectorAll('footer, footer button, footer select');
+      return getComputedStyle(el).overflowX === 'hidden' && el.scrollWidth <= el.clientWidth &&
+        [...controls].every((control) => {
+          const box = control.getBoundingClientRect();
+          return box.left >= left - 0.5 && box.right <= right + 0.5;
+        });
+    });
+    assert(fits, 'Sidebar or footer controls overflow at ' + page.viewportSize().width + 'px');
+    await toggle.click();
+  }
+}
+
 async function checkHighDpi(browser, url) {
   for (const scenario of [
     { width: 960, height: 464, dpr: 2, lang: 'zh-CN', theme: 'light' },
@@ -303,6 +323,7 @@ async function checkHighDpi(browser, url) {
     const { context, page, errors } = await browserState(browser, url, { ...scenario, expanded: true });
     try {
       await page.locator('[data-panel]').first().waitFor();
+      await checkSidebar(page);
       for (const key of ['overview', ...chapters, 'watch']) {
         await navigate(page, key);
         const active = key === 'guide' ? '.nav-guide' : '[data-panel="' + key + '"]';
@@ -481,6 +502,7 @@ try {
       if (key === 'overview') await page.locator('tbody tr').first().waitFor();
       await page.screenshot({path: path.join(output, scenario.name+'-'+key+'.png')});
     }
+    await checkSidebar(frames[1].page);
     for (const frame of frames) { assert.deepEqual(frame.errors, []); await frame.context.close(); }
   }
   await writeFile(path.join(output, 'results.json'), JSON.stringify({ upstream, browser: browser.version(), comparisons }, null, 2));

@@ -40,6 +40,34 @@ pub(super) struct Surface {
 }
 
 impl Surface {
+    // Apply coverage exactly once, after all opaque drawing. XRender expects
+    // premultiplied colors, including fully zero RGB outside the window.
+    pub fn premultiply_corners(&mut self) {
+        let width = usize::from(self.width);
+        let height = usize::from(self.height);
+        let radius = usize::from(self.radius);
+        for y in 0..radius {
+            for x in 0..radius {
+                let dx = (radius - x) as f32 - 0.5;
+                let dy = (radius - y) as f32 - 0.5;
+                let coverage = (radius as f32 + 0.5 - dx.hypot(dy)).clamp(0., 1.);
+                if coverage == 1. {
+                    continue;
+                }
+                let alpha = (255. * coverage).round() as u32;
+                for row in [y, height - 1 - y] {
+                    for col in [x, width - 1 - x] {
+                        let offset = (row * width + col) * 4;
+                        for c in &mut self.pixels[offset..offset + 3] {
+                            *c = ((u32::from(*c) * alpha + 127) / 255) as u8;
+                        }
+                        self.pixels[offset + 3] = alpha as u8;
+                    }
+                }
+            }
+        }
+    }
+
     pub fn pressed(&self, x: i16, y: i16) -> Option<&Pressed> {
         [&self.close, &self.button]
             .into_iter()
@@ -76,7 +104,7 @@ struct Painter {
     pixels: Vec<u8>,
 }
 
-// X11 depth-24 TrueColor on little-endian displays uses BGRX.
+// Paint onto an opaque BGRA surface. Depth-24 visuals ignore the alpha byte.
 fn blend(pixels: &mut [u8], width: i32, x: i32, y: i32, color: Color) {
     if !(0..width).contains(&x) || y < 0 {
         return;
@@ -304,7 +332,11 @@ pub(super) fn draw(
         family,
         cache: SwashCache::new(),
         width,
-        pixels: vec![0; (width * px(400) * 4) as usize],
+        // Leave solid border color under every edge. Blending the outside
+        // against black before clipping produces isolated discolored pixels.
+        pixels: (0xff000000 | colors.border)
+            .to_le_bytes()
+            .repeat((width * px(400)) as usize),
     };
     let font = |size, line, weight| Font {
         size: px(size),
@@ -323,7 +355,6 @@ pub(super) fn draw(
     let heading_top = px(if card.context.is_empty() { 23 } else { 13 });
     let radius = px(appearance::RADIUS);
     let stroke = px(1);
-    p.rounded(Rect(0, 0, width, px(400)), radius, colors.border);
     p.rounded(
         Rect(stroke, stroke, width - 2 * stroke, px(400) - 2 * stroke),
         radius - stroke,
@@ -434,4 +465,48 @@ pub(super) fn draw(
         button: pressed_button,
         activate,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn corners_are_symmetric_and_premultiplied() {
+        for radius in [14, 21, 28] {
+            let empty = || Pressed {
+                bounds: Rect(0, 0, 0, 0),
+                pixels: Vec::new(),
+            };
+            let mut image = Surface {
+                pixels: [242, 232, 225, 255].repeat(100 * 64),
+                width: 100,
+                height: 64,
+                radius,
+                close: empty(),
+                button: empty(),
+                activate: false,
+            };
+            image.premultiply_corners();
+            let pixel = |x: usize, y: usize| {
+                let start = (y * 100 + x) * 4;
+                &image.pixels[start..start + 4]
+            };
+            assert_eq!(pixel(0, 0), &[0; 4]);
+            assert_eq!(pixel(50, 32), &[242, 232, 225, 255]);
+            let mut partial = false;
+            for y in 0..usize::from(radius) {
+                for x in 0..usize::from(radius) {
+                    let p = pixel(x, y);
+                    assert_eq!(p, pixel(99 - x, y));
+                    assert_eq!(p, pixel(x, 63 - y));
+                    assert_eq!(p, pixel(99 - x, 63 - y));
+                    assert!(p[3] <= pixel(x + 1, y)[3]);
+                    assert!(p[..3].iter().all(|&c| c <= p[3]));
+                    partial |= (1..255).contains(&p[3]);
+                }
+            }
+            assert!(partial);
+        }
+    }
 }

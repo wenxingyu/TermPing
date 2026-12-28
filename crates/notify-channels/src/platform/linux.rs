@@ -10,6 +10,7 @@ use std::{
     time::Duration,
 };
 
+mod display;
 mod surface;
 mod window;
 

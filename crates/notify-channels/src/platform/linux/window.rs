@@ -1,5 +1,5 @@
 use super::{
-    appearance,
+    appearance, display,
     surface::{self, Action, Surface},
     Notice, ResultBox, Workspace,
 };
@@ -125,11 +125,21 @@ fn work_area(conn: &RustConnection, atoms: &Atoms, root: Window) -> Option<[i32;
     ])
 }
 
-// The SHAPE extension clips both painting and mouse input at the rounded corners.
-fn round_corners(conn: &RustConnection, win: Window, image: &Surface) -> ResultBox<()> {
+// A bounding shape would clip the antialiased edge on composited displays.
+// There, only constrain mouse input so transparent corners are click-through.
+fn round_corners(conn: &RustConnection, win: Window, image: &Surface, depth: u8) -> ResultBox<()> {
     if conn.extension_information("SHAPE")?.is_none() {
         return Ok(());
     }
+    let kind = if depth == 32 {
+        let version = conn.shape_query_version()?.reply()?;
+        if (version.major_version, version.minor_version) < (1, 1) {
+            return Ok(());
+        }
+        SK::INPUT
+    } else {
+        SK::BOUNDING
+    };
     let r = image.radius;
     let mut rows = vec![Rectangle {
         x: 0,
@@ -149,22 +159,15 @@ fn round_corners(conn: &RustConnection, win: Window, image: &Surface) -> ResultB
             });
         }
     }
-    conn.shape_rectangles(
-        SO::SET,
-        SK::BOUNDING,
-        ClipOrdering::UNSORTED,
-        win,
-        0,
-        0,
-        &rows,
-    )?
-    .check()?;
+    conn.shape_rectangles(SO::SET, kind, ClipOrdering::UNSORTED, win, 0, 0, &rows)?
+        .check()?;
     Ok(())
 }
 
 fn upload(
     conn: &RustConnection,
     drawable: Drawable,
+    depth: u8,
     gc: Gcontext,
     (x, y, width): (i16, i16, u16),
     pixels: &[u8],
@@ -185,7 +188,7 @@ fn upload(
             x,
             y + (i * rows) as i16,
             0,
-            24,
+            depth,
             chunk,
         )?
         .check()?;
@@ -223,32 +226,39 @@ pub(super) fn show(notice: Notice, ready: impl FnOnce() -> io::Result<()>) -> Re
         .unwrap_or(96.)
         .round()
         .clamp(96., 384.) as i32;
-    let sw = i32::from(screen.width_in_pixels);
-    let sh = i32::from(screen.height_in_pixels);
-    let [x, y, w, h] = work_area(&conn, &atoms, root)
-        .filter(|[x, y, w, h]| *w > 0 && *h > 0 && *x <= sw - *w && *y <= sh - *h)
-        .unwrap_or([0, 0, sw, sh]);
+    let [x, y, w, h] = display::primary_area(&conn, index, work_area(&conn, &atoms, root));
     let target = notice
         .workspace
         .as_ref()
         .and_then(|ws| ws.resolve(&conn, &atoms, root).ok());
-    let image = surface::draw(&notice, dpi, (w, h), target.is_some())?;
+    let mut image = surface::draw(&notice, dpi, (w, h), target.is_some())?;
     let gap = (appearance::GAP * dpi + 48) / 96;
     let win = conn.generate_id()?;
     let pixmap = conn.generate_id()?;
     let gc = conn.generate_id()?;
-    conn.create_pixmap(24, pixmap, root, image.width, image.height)?
+    let (depth, visual, colormap) = if let Some(visual) = display::argb_visual(&conn, index) {
+        let colormap = conn.generate_id()?;
+        conn.create_colormap(ColormapAlloc::NONE, colormap, root, visual)?
+            .check()?;
+        image.premultiply_corners();
+        (32, visual, colormap)
+    } else {
+        (24, screen.root_visual, screen.default_colormap)
+    };
+    conn.create_pixmap(depth, pixmap, root, image.width, image.height)?
         .check()?;
     conn.create_gc(gc, pixmap, &CreateGCAux::new())?.check()?;
-    upload(&conn, pixmap, gc, (0, 0, image.width), &image.pixels)?;
+    upload(&conn, pixmap, depth, gc, (0, 0, image.width), &image.pixels)?;
     let attrs = CreateWindowAux::new()
         .background_pixmap(pixmap)
+        .border_pixel(0)
+        .colormap(colormap)
         .override_redirect(1)
         .event_mask(
             EventMask::BUTTON_RELEASE | EventMask::BUTTON_PRESS | EventMask::STRUCTURE_NOTIFY,
         );
     conn.create_window(
-        24,
+        depth,
         win,
         root,
         (x + w - i32::from(image.width) - gap) as i16,
@@ -257,7 +267,7 @@ pub(super) fn show(notice: Notice, ready: impl FnOnce() -> io::Result<()>) -> Re
         image.height,
         0,
         WindowClass::INPUT_OUTPUT,
-        screen.root_visual,
+        visual,
         &attrs,
     )?
     .check()?;
@@ -282,7 +292,7 @@ pub(super) fn show(notice: Notice, ready: impl FnOnce() -> io::Result<()>) -> Re
         AtomEnum::STRING,
         b"TermPing",
     )?;
-    round_corners(&conn, win, &image)?;
+    round_corners(&conn, win, &image, depth)?;
     conn.map_window(win)?.check()?;
     ready()?;
 
@@ -310,7 +320,7 @@ pub(super) fn show(notice: Notice, ready: impl FnOnce() -> io::Result<()>) -> Re
                 pressed = image.hit(e.event_x, e.event_y);
                 if let Some(patch) = image.pressed(e.event_x, e.event_y) {
                     let (x, y, w, _) = patch.geometry();
-                    upload(&conn, win, gc, (x, y, w), &patch.pixels)?;
+                    upload(&conn, win, depth, gc, (x, y, w), &patch.pixels)?;
                 }
             }
             Event::ButtonRelease(e) if e.detail == 1 => {

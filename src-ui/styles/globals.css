@@ -103,8 +103,10 @@ select {
   flex-direction: column;
   flex: none;
   width: 222px;
-  padding: 24px 15px 0;
-  overflow: auto;
+  --sidebar-inset: 15px;
+  padding-top: 24px;
+  overflow-x: hidden;
+  overflow-y: auto;
   border-right: 1px solid var(--border);
   color: var(--muted);
 }
@@ -127,6 +129,11 @@ select {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+/* Keep the full-width footer inside WebKit's scrollable content box. */
+.sidebar-shell > .brand,
+.sidebar-shell > nav {
+  margin-inline: var(--sidebar-inset);
 }
 .brand {
   padding: 0 8px 15px;
@@ -239,8 +246,8 @@ select {
   font-weight: 400;
 }
 .sidebar-shell footer {
-  margin: 14px -15px 0;
-  padding: 9px 15px;
+  margin-top: 14px;
+  padding: 9px var(--sidebar-inset);
   border-top: 1px solid var(--border);
 }
 .sidebar-tools {
@@ -256,6 +263,9 @@ select {
   border-radius: 6px;
   color: inherit;
   font-size: 12px;
+}
+.sidebar-tools select {
+  min-width: 0;
 }
 .theme-selector {
   gap: 2px;
@@ -274,7 +284,7 @@ select {
 }
 .sidebar-shell.folded {
   width: 72px;
-  padding-inline: 9px;
+  --sidebar-inset: 9px;
 }
 .folded .brand div {
   display: none;
@@ -284,9 +294,6 @@ select {
   justify-content: center;
   padding: 0;
   height: 42px;
-}
-.folded footer {
-  margin-inline: -9px;
 }
 .folded .theme-selector,
 .folded .sidebar-tools {
@@ -712,10 +719,7 @@ dialog .panel-head {
 @media (max-width: 1190px) {
   .sidebar-shell:not(.folded) {
     width: 192px;
-    padding-inline: 11px;
-  }
-  .sidebar-shell footer {
-    margin-inline: -11px;
+    --sidebar-inset: 11px;
   }
   .nav-item {
     font-size: 14px;
@@ -999,7 +1003,6 @@ dialog, .modal-card {
   .content-shell { padding: 16px; }
   .panel-title { font-size: 22px; }
   .panel-head { gap: 10px; }
-  .sidebar-shell.folded footer { margin-inline: -9px; padding-inline: 6px; }
   .content-inner .flex > :not(.shrink-0, svg, button, input) { min-width: 0; }
   .preferences div.space-y-2:has(> select), .setting-row, .watch-options > * { flex-wrap: wrap; }
   .quick-start-panel li button { padding: 12px; }
