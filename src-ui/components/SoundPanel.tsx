@@ -1,3 +1,6 @@
+import { useRef } from 'react';
+import glass from '../../crates/notify-channels/sounds/glass.wav';
+import drop from '../../crates/notify-channels/sounds/drop.wav';
 import { useTranslation } from 'react-i18next';
 import type { AppConfig } from '@/lib/types';
 import { notifyTest } from '@/lib/desktop';
@@ -13,6 +16,8 @@ interface Props {
 export default function SoundPanel({ config, onUpdate, onFlush }: Props) {
   const { t } = useTranslation();
   const sound = config.channels.sound;
+  const tone = sound.tone === 'drop' ? 'drop' : 'glass';
+  const preview = useRef<HTMLAudioElement>(null);
   const checkboxClass = 'check-toggle mt-0.5';
 
   return (
@@ -37,6 +42,41 @@ export default function SoundPanel({ config, onUpdate, onFlush }: Props) {
           <span className="text-sm leading-relaxed">{t('advanced.soundTts')}</span>
         </label>
         <div className="text-xs text-muted">{t('advanced.soundTtsHint')}</div>
+
+        {!sound.useCustom && (
+          <div className="flex items-center gap-3">
+            <label className="text-sm">
+              {t('advanced.tone')}
+              <select
+                className="ml-3 rounded-lg border border-white/20 bg-transparent px-3 py-2"
+                value={tone}
+                onChange={(e) => {
+                  const value = e.target.value === 'drop' ? 'drop' : 'glass';
+                  onUpdate((c) => ({
+                    ...c,
+                    channels: { ...c.channels, sound: { ...c.channels.sound, tone: value } },
+                  }));
+                }}
+              >
+                <option value="glass">{t('advanced.glass')}</option>
+                <option value="drop">{t('advanced.drop')}</option>
+              </select>
+            </label>
+            <audio ref={preview} src={tone === 'drop' ? drop : glass} preload="none" />
+            <button
+              type="button"
+              className="text-sm text-accent cursor-pointer"
+              onClick={() => {
+                const player = preview.current!;
+                player.volume = Math.max(0, Math.min(1, (sound.volume ?? 100) / 100));
+                player.currentTime = 0;
+                void player.play().catch(console.error);
+              }}
+            >
+              {t('advanced.previewTone')}
+            </button>
+          </div>
+        )}
 
         {/* Custom Sound Toggle */}
         <label className="flex items-start gap-3 cursor-pointer">

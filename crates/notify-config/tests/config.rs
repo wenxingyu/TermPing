@@ -255,7 +255,7 @@ fn typed_channel_views_preserve_coercion_and_defaults() {
                     "priority": {"complete": "9", "error": 12}
                 },
                 "desktop": {"balloonMs": "4500", "appUserModelId": " App.Id "},
-                "sound": {"volume": "50", "fallbackBeep": 0, "useCustom": "yes", "tts": 0}
+                "sound": {"tone": "drop", "volume": "50", "fallbackBeep": 0, "useCustom": "yes", "tts": 0}
             },
             "summary": {
                 "enabled": 0,
@@ -309,6 +309,7 @@ fn typed_channel_views_preserve_coercion_and_defaults() {
     assert_eq!(desktop.app_user_model_id.as_deref(), Some("App.Id"));
 
     let sound = settings.sound();
+    assert_eq!(sound.tone.as_deref(), Some("drop"));
     assert_eq!(sound.volume, Some(50.0));
     assert!(!sound.fallback_beep);
     assert!(sound.use_custom);

@@ -1,3 +1,4 @@
+use super::super::appearance::{self, Palette};
 use super::{wide, DesktopCard};
 use notify_types::{ConfirmationWatch, NotificationKind};
 use serde::{Deserialize, Serialize};
@@ -98,18 +99,6 @@ pub fn run_windows_popup() -> Option<ExitCode> {
     })
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Palette {
-    status: COLORREF,
-    surface: COLORREF,
-    border: COLORREF,
-    text: COLORREF,
-    muted: COLORREF,
-    tile: COLORREF,
-    action: COLORREF,
-    on_action: COLORREF,
-}
-
 impl Palette {
     unsafe fn new(dark: bool, kind: NotificationKind) -> Self {
         let mut contrast = HIGHCONTRASTW {
@@ -135,35 +124,7 @@ impl Palette {
                 on_action: GetSysColor(COLOR_HIGHLIGHTTEXT),
             };
         }
-        let colors = if dark {
-            [
-                0x111827, 0x2b3950, 0xedf3ff, 0xa5b4cd, 0x192f50, 0x60a5ff, 0x111827,
-            ]
-        } else {
-            [
-                0xffffff, 0xe1e8f2, 0x101b39, 0x5c6e8d, 0xecf4ff, 0x126ff0, 0xffffff,
-            ]
-        };
-        let [surface, border, text, muted, tile, action, on_action] =
-            colors.map(|rgb: u32| rgb.swap_bytes() >> 8);
-        let status: u32 = match (dark, kind) {
-            (false, NotificationKind::Complete) => 0x05965c,
-            (false, NotificationKind::Confirm) => 0xf68723,
-            (false, NotificationKind::Error) => 0xd6314b,
-            (true, NotificationKind::Complete) => 0x34d399,
-            (true, NotificationKind::Confirm) => 0xffb252,
-            (true, NotificationKind::Error) => 0xff8698,
-        };
-        Self {
-            status: status.swap_bytes() >> 8,
-            surface,
-            border,
-            text,
-            muted,
-            tile,
-            action,
-            on_action,
-        }
+        appearance::palette(dark, kind, |rgb| rgb.swap_bytes() >> 8)
     }
 }
 
@@ -205,32 +166,8 @@ impl Drop for Font {
 struct Icon(HICON);
 
 impl Icon {
-    fn png(source: &str) -> &'static [u8] {
-        #[repr(align(4))]
-        struct Png<const N: usize>([u8; N]);
-        macro_rules! logo {
-            ($path:literal) => {{
-                const BYTES: &[u8; include_bytes!($path).len()] = include_bytes!($path);
-                static PNG: Png<{ BYTES.len() }> = Png(*BYTES);
-                &PNG.0[..]
-            }};
-        }
-        match source {
-            "claude" => logo!("../../../../../src-ui/assets/sources/claude-color.png"),
-            "herdr" => logo!("../../../../../src-ui/assets/sources/herdr.png"),
-            "codex" => logo!("../../../../../src-ui/assets/sources/popup/codex.png"),
-            "gemini" => logo!("../../../../../src-ui/assets/sources/popup/gemini.png"),
-            "opencode" => logo!("../../../../../src-ui/assets/sources/popup/opencode.png"),
-            "zcode" => logo!("../../../../../src-ui/assets/sources/popup/zcode.png"),
-            "deepseek" => logo!("../../../../../src-ui/assets/sources/popup/deepseek.png"),
-            "grok" => logo!("../../../../../src-ui/assets/sources/popup/grok.png"),
-            "antigravity" => logo!("../../../../../src-ui/assets/sources/popup/antigravity.png"),
-            _ => logo!("../../../../../src-tauri/icons/32x32.png"),
-        }
-    }
-
     unsafe fn new(source: &str, px: i32) -> Self {
-        let bytes = Self::png(source);
+        let bytes = appearance::png(source);
         Self(CreateIconFromResourceEx(
             bytes.as_ptr(),
             bytes.len() as u32,
@@ -253,7 +190,7 @@ impl Drop for Icon {
 
 #[test]
 fn source_icons_are_distinct_and_load_as_native_windows_icons() {
-    let fallback = Icon::png("unknown");
+    let fallback = appearance::png("unknown");
     let mut seen = std::collections::HashSet::new();
     for source in [
         "claude",
@@ -266,7 +203,7 @@ fn source_icons_are_distinct_and_load_as_native_windows_icons() {
         "antigravity",
         "herdr",
     ] {
-        let png = Icon::png(source);
+        let png = appearance::png(source);
         assert!(
             png != fallback && seen.insert(png),
             "{source} must have its own icon"
@@ -277,7 +214,7 @@ fn source_icons_are_distinct_and_load_as_native_windows_icons() {
         }
     }
     assert!(
-        Icon::png("codex")
+        appearance::png("codex")
             == include_bytes!("../../../../../src-ui/assets/sources/popup/codex.png")
     );
 }
@@ -387,12 +324,12 @@ impl CardWindow {
         {
             return Err(io::Error::other("could not create notification fonts"));
         }
-        let width = px(394).min(area.right - area.left - px(24));
+        let width = px(appearance::WIDTH).min(area.right - area.left - px(24));
         let available_height = area.bottom - area.top - px(24);
         if width < px(220) || available_height < px(120) {
             return Err(io::Error::other("work area is too small"));
         }
-        let pad = px(16);
+        let pad = px(appearance::PAD);
         let right = width - pad;
         let close_bounds = rect(right - px(28), px(10), right, px(38));
         let heading_left = pad + px(50);
@@ -472,23 +409,13 @@ impl CardWindow {
             }
         }
 
-        let action = match (notice.target.is_some(), card.english) {
-            (true, true) => "Return to workspace",
-            (true, false) => "返回工作区",
-            (false, true) => "Dismiss",
-            (false, false) => "知道了",
-        };
+        let action = appearance::action(notice.target.is_some(), card.english);
         let close = if card.english {
             "Close notification"
         } else {
             "关闭通知"
         };
-        let duration = if card.duration.is_empty() {
-            String::new()
-        } else {
-            let label = if card.english { "Duration" } else { "耗时" };
-            format!("{label}  {}", card.duration)
-        };
+        let duration = appearance::duration(card);
         let divider = bottom + px(12);
         let footer = divider + px(10);
         let action_height = px(30);
@@ -511,7 +438,7 @@ impl CardWindow {
             &small,
         ));
         DeleteDC(dc);
-        let icon_size = px(if notice.source == "claude" { 24 } else { 28 });
+        let icon_size = px(appearance::icon_size(&notice.source));
         Ok(Self {
             title: wide(&card.title()),
             target: notice.target.clone(),
@@ -552,7 +479,7 @@ impl CardWindow {
     unsafe fn draw(&self, dc: HDC, hwnd: HWND) {
         let palette = self.palette.get();
         let px = |dip| scale(dip, self.dpi);
-        let pad = px(16);
+        let pad = px(appearance::PAD);
         let stroke = px(1);
         rounded(dc, self.bounds, 0, palette.border);
         rounded(

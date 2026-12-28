@@ -26,7 +26,7 @@ const baseline = await checkout;
 const candidateBundle = path.join(baseline, 'candidate-dist');
 const upstream = capture('git', ['rev-parse', 'HEAD'], original).trim();
 const chapters = ['guide', 'notifications', 'sources', 'integrations', 'third-party', 'summary', 'system', 'about-project'];
-const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg' };
+const mime = { '.wav': 'audio/wav', '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg' };
 
 function capture(program, args, cwd) {
   const out = spawnSync(program, args, { cwd, encoding: 'utf8' });
@@ -369,13 +369,22 @@ async function behavior(browser, url) {
   await page.locator('dialog .primary').click();
   await page.waitForFunction(() => window.__desktopFixture.snapshot().config.channels.webhook.urls[0] === 'https://example.invalid/test');
   actions.push('source and channel settings');
+  await page.locator('.channel-grid .surface-card').filter({ hasText: 'Sound' }).locator('.link').click();
+  await page.getByLabel('Use custom sound').uncheck();
+  await page.getByLabel('Built-in tone').selectOption('drop');
+  await page.waitForFunction(() => window.__desktopFixture.snapshot().config.channels.sound.tone === 'drop');
+  await page.locator('dialog audio').evaluate((audio) => { audio.muted = true; });
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('dialog audio').currentTime > 0);
+  await page.keyboard.press('Escape');
+  actions.push('select and preview built-in chime');
   await page.locator('nav').getByRole('button').first().focus();
   assert.equal(await page.locator('nav').evaluate((nav) => nav.contains(document.activeElement)), true);
   actions.push('keyboard focus in sidebar');
   await navigate(page, 'system');
   const durations = page.getByRole('group', { name: 'Desktop notification duration' });
-  const windows = await page.evaluate(() => /Windows/i.test(navigator.userAgent));
-  if (windows) {
+  const supportsCards = await page.evaluate(() => /Windows|Linux/i.test(navigator.userAgent));
+  if (supportsCards) {
     const controls = durations.locator('select');
     await durations.waitFor();
     assert.deepEqual(await controls.evaluateAll((items) => items.map((item) => item.value)), ['0', '0', '0']);
@@ -385,14 +394,14 @@ async function behavior(browser, url) {
       const seconds = window.__desktopFixture.snapshot().config.channels.desktop.autoDismissSeconds;
       return seconds.complete === 10 && seconds.confirm === 0 && seconds.error === 30;
     });
-    actions.push('independent Windows notification timers');
+    actions.push('independent desktop notification timers');
   } else {
     assert.equal(await durations.count(), 0);
   }
   await page.locator('.sidebar-shell select').selectOption('zh-CN');
   await page.waitForFunction(() => window.__desktopFixture.snapshot().config.ui.language === 'zh-CN');
   await page.getByText('终端任务提醒助手', { exact: true }).waitFor();
-  if (windows) {
+  if (supportsCards) {
     const group = page.getByRole('group', { name: '桌面通知停留时间' });
     await group.waitFor();
     assert.equal(await group.locator('select').first().inputValue(), '10');

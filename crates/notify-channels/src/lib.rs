@@ -17,6 +17,8 @@ use std::{
 
 pub use network::telegram_check;
 pub use notify_summary::summary;
+#[cfg(target_os = "linux")]
+pub use platform::run_linux_popup;
 #[cfg(windows)]
 pub use platform::{run_windows_popup, sync_popup_theme};
 

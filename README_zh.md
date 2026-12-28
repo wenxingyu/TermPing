@@ -26,6 +26,14 @@ termping hooks install --target codex
 
 可用 `termping watch --sources codex` 监听历史会话文件，用 `termping daemon start` 启用持久化队列。Windows 文件名为 `termping.exe`。
 
+## 提示音和 Linux 桌面卡片
+
+在「通知通道 → 声音」可试听「琉璃」（默认）和「水滴」。对应的 `channels.sound.tone` 为 `glass` 或 `drop`。关闭语音播报可只播放提示音，自定义 WAV 优先。Linux 播放 WAV 需要 `paplay`。
+
+Linux 在 X11 或 XWayland 下使用内置 Rust 卡片，沿用 Windows 的来源图标、状态色和布局。卡片默认保持显示，可在高级设置中按事件调整停留时间。开启「点击通知切回工作界面」后，如果找到来源窗口或标题包含项目目录名的唯一匹配窗口，底部的「知道了」会变为「返回工作区」。点击右上角的 × 可直接关闭卡片。原生 Wayland 窗口可能无法被激活。
+
+显示卡片无需安装外部工具。Debian / Ubuntu 可按需安装 `pulseaudio-utils` 播放音频，安装 `libnotify-bin` 启用备用系统通知。无法显示卡片时回退到带状态图标的 `notify-send` 系统通知，按钮和停留时间受桌面环境限制。
+
 ## 构建与验证
 
 ```sh

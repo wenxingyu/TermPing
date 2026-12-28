@@ -253,6 +253,9 @@
                 "tts": {
                   "type": "boolean"
                 },
+                "tone": {
+                  "enum": ["glass", "drop"]
+                },
                 "fallbackBeep": {
                   "type": "boolean"
                 },

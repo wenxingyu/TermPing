@@ -3,7 +3,7 @@ use notify_config::{Environment, Settings};
 use notify_types::Notification;
 #[cfg(any(not(windows), test))]
 use notify_types::NotificationKind;
-#[cfg(all(windows, test))]
+#[cfg(test)]
 use notify_types::Origin;
 #[cfg(any(not(windows), test))]
 use std::path::PathBuf;
@@ -14,10 +14,16 @@ use std::{
     time::Instant,
 };
 
+#[cfg(any(windows, target_os = "linux"))]
+mod appearance;
 mod card;
+#[cfg(target_os = "linux")]
+mod linux;
 pub(super) use card::desktop_titles;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux", test))]
 pub(super) use card::DesktopCard;
+#[cfg(target_os = "linux")]
+pub use linux::run_linux_popup;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
@@ -154,7 +160,7 @@ fn desktop(
     #[cfg(windows)]
     {
         let _ = bridge;
-        let card = DesktopCard::for_windows(note, settings);
+        let card = DesktopCard::for_popup(note, settings);
         let focus = windows::FocusRequest::from_settings(settings, env, note.cwd.as_deref());
         windows::persistent_popup(&card, note, settings, focus)
     }
@@ -203,6 +209,15 @@ $notifier.Show($toast)
                 Err(error) => return Err(error),
             }
         }
+        #[cfg(target_os = "linux")]
+        if !wsl(env) && linux::popup(settings, env, note).is_ok() {
+            return Ok(());
+        }
+        let icon = match note.kind {
+            NotificationKind::Complete => "dialog-information",
+            NotificationKind::Confirm => "dialog-question",
+            NotificationKind::Error => "dialog-error",
+        };
         let urgency = if note.kind == NotificationKind::Error {
             "critical"
         } else {
@@ -211,6 +226,7 @@ $notifier.Show($toast)
         run(
             Command::new("notify-send").args([
                 "--app-name=TermPing",
+                &format!("--icon={icon}"),
                 &format!("--urgency={urgency}"),
                 &format!("--expire-time={}", timeout.as_millis()),
                 "--",
@@ -250,12 +266,12 @@ fn sound(settings: &Settings, env: &Environment, title: &str) -> Result<(), Prob
     if let Some(path) = custom {
         let result = play_file(env, Path::new(path), volume, timeout);
         if result.is_err() && fallback {
-            let _ = beep(env);
+            let _ = chime(env, sound.tone.as_deref(), volume, fallback);
         }
         return result;
     }
     if !sound.tts {
-        return beep(env);
+        return chime(env, sound.tone.as_deref(), volume, fallback);
     }
     let title: String = title.chars().take(200).collect();
     #[cfg(windows)]
@@ -279,7 +295,7 @@ fn sound(settings: &Settings, env: &Environment, title: &str) -> Result<(), Prob
         )
     };
     if result.is_ok() || fallback {
-        let _ = beep(env);
+        let _ = chime(env, sound.tone.as_deref(), volume, fallback);
     }
     result
 }
@@ -332,6 +348,34 @@ try {{
             timeout,
         )
     }
+}
+
+fn chime(
+    env: &Environment,
+    tone: Option<&str>,
+    volume: u32,
+    fallback: bool,
+) -> Result<(), Problem> {
+    use std::io::Write;
+    let bytes: &[u8] = match tone {
+        Some("drop") => include_bytes!("../sounds/drop.wav"),
+        _ => include_bytes!("../sounds/glass.wav"),
+    };
+    let play = || {
+        let mut builder = tempfile::Builder::new();
+        builder.suffix(".wav");
+        // WSL plays through the Windows media player, which needs a mounted drive.
+        let mut file = if wsl(env) {
+            builder.tempfile_in("/mnt/c/Windows/Temp")
+        } else {
+            builder.tempfile()
+        }
+        .map_err(|_| Problem::Failed)?;
+        file.write_all(bytes).map_err(|_| Problem::Failed)?;
+        let path = file.into_temp_path();
+        play_file(env, &path, volume, Duration::from_secs(5))
+    };
+    play().or_else(|error| if fallback { beep(env) } else { Err(error) })
 }
 
 fn beep(env: &Environment) -> Result<(), Problem> {
@@ -409,9 +453,8 @@ mod tests {
         assert!(xml.contains("silent=\"true\""));
     }
 
-    #[cfg(windows)]
     #[test]
-    fn windows_card_preserves_cli_content_and_shows_codex_status() {
+    fn popup_card_preserves_cli_content_and_shows_codex_status() {
         use notify_types::Task;
         let home = tempfile::tempdir().unwrap();
         let root = home.path();
@@ -445,7 +488,7 @@ mod tests {
                 ..Task::default()
             },
         };
-        let card = DesktopCard::for_windows(&note, &settings);
+        let card = DesktopCard::for_popup(&note, &settings);
         assert_eq!(card.heading, "Test the delivery channel");
         assert_eq!(card.context, "Codex");
         assert_eq!(card.duration, "10m 0s");
@@ -454,7 +497,7 @@ mod tests {
         note.task.user_text = "Check the installer".into();
         note.session_title = "Check the installer".into();
         note.task.output = "**First line**\n\n- Second line".into();
-        let card = DesktopCard::for_windows(&note, &settings);
+        let card = DesktopCard::for_popup(&note, &settings);
         assert_eq!(card.heading, "Check the installer");
         assert_eq!(card.context, "Codex completed · project");
         assert_eq!(card.result, "First line\nSecond line");
@@ -463,21 +506,20 @@ mod tests {
         note.session_title.clear();
         note.kind = NotificationKind::Error;
         note.task.output = "**Something went wrong**".into();
-        let card = DesktopCard::for_windows(&note, &settings);
+        let card = DesktopCard::for_popup(&note, &settings);
         assert_eq!(card.heading, "Codex failed");
         assert_eq!(card.context, "project");
         assert_eq!(card.result, "Something went wrong");
 
         note.kind = NotificationKind::Confirm;
         note.task.output = "Apply the change?".into();
-        let card = DesktopCard::for_windows(&note, &settings);
+        let card = DesktopCard::for_popup(&note, &settings);
         assert_eq!(card.heading, "Codex needs confirmation");
         assert_eq!(card.result, "Apply the change?");
     }
 
-    #[cfg(windows)]
     #[test]
-    fn windows_card_leads_claude_notice_with_task_name_and_status() {
+    fn popup_card_leads_claude_notice_with_task_name_and_status() {
         use notify_types::Task;
         let home = tempfile::tempdir().unwrap();
         let root = home.path();
@@ -513,7 +555,7 @@ mod tests {
                 ..Task::default()
             },
         };
-        let card = DesktopCard::for_windows(&note, &settings);
+        let card = DesktopCard::for_popup(&note, &settings);
         assert_eq!(card.heading, "优化提示信息");
         assert_eq!(
             card.context,
@@ -525,7 +567,7 @@ mod tests {
 
         note.kind = NotificationKind::Error;
         note.task.title = "Claude 失败: boom".into();
-        let card = DesktopCard::for_windows(&note, &settings);
+        let card = DesktopCard::for_popup(&note, &settings);
         assert_eq!(card.heading, "Claude 失败");
         assert_eq!(
             card.context,
@@ -533,29 +575,29 @@ mod tests {
         );
 
         note.session_title = "优化提示信息".into();
-        let card = DesktopCard::for_windows(&note, &settings);
+        let card = DesktopCard::for_popup(&note, &settings);
         assert_eq!(card.heading, "Claude 失败");
         assert_eq!(card.context, "termping · 优化提示信息");
 
         note.session_title.clear();
-        let card = DesktopCard::for_windows(&note, &settings);
+        let card = DesktopCard::for_popup(&note, &settings);
         assert_eq!(card.heading, "Claude 失败");
         assert_eq!(card.context, "termping · 优化提示信息");
 
         note.task.user_text.clear();
-        let card = DesktopCard::for_windows(&note, &settings);
+        let card = DesktopCard::for_popup(&note, &settings);
         assert_eq!(card.heading, "Claude 失败");
         assert_eq!(card.context, "termping");
 
         note.session_title = "Session 标题显示与提示信息".into();
-        let card = DesktopCard::for_windows(&note, &settings);
+        let card = DesktopCard::for_popup(&note, &settings);
         assert_eq!(card.heading, "Claude 失败");
         assert_eq!(card.context, "termping · Session 标题显示与提示信息");
 
         note.kind = NotificationKind::Confirm;
         note.task.user_text = "优化提示信息".into();
         note.task.output = "Claude needs your permission to use Bash".into();
-        let card = DesktopCard::for_windows(&note, &settings);
+        let card = DesktopCard::for_popup(&note, &settings);
         assert_eq!(card.heading, "Claude 需要确认");
         assert_eq!(
             card.context,
@@ -566,12 +608,12 @@ mod tests {
 
         note.task.user_text = "超长标题".repeat(100);
         note.task.output = "Claude needs your permission to run git status".into();
-        let card = DesktopCard::for_windows(&note, &settings);
+        let card = DesktopCard::for_popup(&note, &settings);
         assert_eq!(card.heading, "Claude 需要确认");
         assert_eq!(card.result, note.task.output);
         note.kind = NotificationKind::Complete;
         note.task.output = "👋".repeat(200);
-        let card = DesktopCard::for_windows(&note, &settings);
+        let card = DesktopCard::for_popup(&note, &settings);
         assert!(card.heading.ends_with('…'));
         assert!(card.context.starts_with("Claude 已完成 · "));
         assert!(card.result.encode_utf16().count() <= 120);

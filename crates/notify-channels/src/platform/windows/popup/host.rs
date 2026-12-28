@@ -371,7 +371,7 @@ impl Stack {
                 self.relayout(area, dpi);
             }
         }
-        let gap = scale(12, self.dpi);
+        let gap = scale(super::appearance::GAP, self.dpi);
         let mut bottom = self.area.bottom - gap;
         let mut moving = false;
         let mut wake = None;

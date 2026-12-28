@@ -62,6 +62,8 @@ export interface AppConfig {
     sound: {
       enabled: boolean;
       tts: boolean;
+      tone?: 'glass' | 'drop';
+      volume?: number;
       fallbackBeep: boolean;
       useCustom: boolean;
       customPath: string;

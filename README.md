@@ -26,6 +26,14 @@ Overview shows up to 500 deliveries from the last 24 hours. Select a row to insp
 
 For watching existing session files, use `termping watch --sources codex`. To enable persistent queuing, run `termping daemon start`. On Windows, the executable is `termping.exe`.
 
+## Sounds and Linux desktop cards
+
+Preview Glass (default) or Droplet in the sound channel settings. Set `channels.sound.tone` to `glass` or `drop`. Disable speech for a chime alone. Custom WAV files take priority. Linux WAV playback uses `paplay`.
+
+On X11 or XWayland, TermPing uses a built-in Rust window to display a card with the same source icons, status colors and layout as Windows. Cards stay open by default. Adjust the timeout for each event in Advanced settings. With workspace focus enabled, the button changes from Dismiss to Return to workspace when TermPing finds the originating window or a unique window matching the project folder. Click × to dismiss without switching. Native Wayland windows may be inaccessible.
+
+Cards require no external utilities. On Debian or Ubuntu, optional packages include `pulseaudio-utils` for audio and `libnotify-bin` for fallback notifications. If the card cannot open, TermPing falls back to `notify-send` with a status icon. The desktop environment controls system notification behavior.
+
 ## Build and verify
 
 ```sh

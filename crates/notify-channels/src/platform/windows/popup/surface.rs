@@ -147,7 +147,7 @@ impl CardWindow {
         finish(
             pixels,
             w as usize,
-            scale(14, self.dpi) as usize,
+            scale(super::appearance::RADIUS, self.dpi) as usize,
             scale(1, self.dpi),
             self.palette.get().border,
         );

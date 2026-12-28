@@ -150,7 +150,7 @@ export default function AdvancedPanel({
           </div>}
         </div>
 
-        {/Windows/i.test(navigator.userAgent) && (
+        {/Windows|Linux/i.test(navigator.userAgent) && (
           <fieldset className="surface-card-soft p-4 space-y-3">
             <legend className="px-1 text-sm">{t('advanced.notificationLifetime')}</legend>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -188,7 +188,7 @@ export default function AdvancedPanel({
                 );
               })}
             </div>
-            <p className="text-xs text-muted leading-relaxed">{t('advanced.lifetime.hint')}</p>
+            <p className="text-xs text-muted leading-relaxed">{t(/Linux/i.test(navigator.userAgent) ? 'advanced.lifetime.linuxHint' : 'advanced.lifetime.hint')}</p>
           </fieldset>
         )}
 

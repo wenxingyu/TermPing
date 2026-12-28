@@ -132,6 +132,7 @@ pub struct DesktopSettings {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SoundSettings {
     pub volume: Option<f64>,
+    pub tone: Option<String>,
     pub fallback_beep: bool,
     pub use_custom: bool,
     pub custom_path: Option<String>,
@@ -377,6 +378,7 @@ impl Settings {
         let channel = &self.value["channels"]["sound"];
         SoundSettings {
             volume: number(&channel["volume"]),
+            tone: string(&channel["tone"]).map(str::to_owned),
             fallback_beep: truthy(&channel["fallbackBeep"]),
             use_custom: truthy(&channel["useCustom"]),
             custom_path: string(&channel["customPath"]).map(str::to_owned),
