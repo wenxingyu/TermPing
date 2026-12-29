@@ -436,7 +436,7 @@ pub(super) fn draw(
     let button = Rect(right - button_width, footer, button_width, px(30));
     p.rounded(Rect(pad, divider, right - pad, stroke), 0, colors.border);
     p.label(
-        &appearance::duration(card),
+        &appearance::footer(card, notice.kind, notice.timestamp),
         Rect(pad, footer, button.0 - px(8) - pad, px(30)),
         small,
         colors.muted,

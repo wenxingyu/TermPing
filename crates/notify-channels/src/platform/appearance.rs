@@ -24,13 +24,30 @@ pub(crate) fn action(target: bool, english: bool) -> &'static str {
     }
 }
 
-pub(crate) fn duration(card: &DesktopCard) -> String {
-    if card.duration.is_empty() {
-        String::new()
-    } else {
+pub(crate) fn footer(card: &DesktopCard, kind: NotificationKind, timestamp: u64) -> String {
+    let mut text = String::new();
+    if !card.duration.is_empty() {
         let label = if card.english { "Duration" } else { "耗时" };
-        format!("{label}  {}", card.duration)
+        text = format!("{label}  {}", card.duration);
     }
+    if kind == NotificationKind::Complete && timestamp != 0 {
+        if let Some(time) = i64::try_from(timestamp)
+            .ok()
+            .and_then(chrono::DateTime::from_timestamp_millis)
+        {
+            let local = time.with_timezone(&chrono::Local);
+            let clock = local.format("%H:%M");
+            if !text.is_empty() {
+                text.push_str(" · ");
+            }
+            if card.english {
+                text.push_str(&format!("Done {clock}"));
+            } else {
+                text.push_str(&format!("{clock} 完成"));
+            }
+        }
+    }
+    text
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -99,5 +116,40 @@ pub(crate) fn png(source: &str) -> &'static [u8] {
         "grok" => logo!("../../../../src-ui/assets/sources/popup/grok.png"),
         "antigravity" => logo!("../../../../src-ui/assets/sources/popup/antigravity.png"),
         _ => logo!("../../../../src-tauri/icons/32x32.png"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn footer_uses_local_completion_event_time_only_for_completed_tasks() {
+        let mut card = DesktopCard {
+            heading: String::new(),
+            context: String::new(),
+            result: String::new(),
+            prompt: String::new(),
+            duration: "1m 9s".into(),
+            english: false,
+        };
+        let event = chrono::Local::now();
+        let ts = event.timestamp_millis() as u64;
+        let clock = event.format("%H:%M");
+        let complete = NotificationKind::Complete;
+        assert_eq!(
+            footer(&card, complete, ts),
+            format!("耗时  1m 9s · {clock} 完成")
+        );
+        for kind in [NotificationKind::Confirm, NotificationKind::Error] {
+            assert_eq!(footer(&card, kind, ts), "耗时  1m 9s");
+        }
+        for invalid in [0, u64::MAX] {
+            assert_eq!(footer(&card, complete, invalid), "耗时  1m 9s");
+        }
+        card.duration.clear();
+        assert_eq!(footer(&card, complete, ts), format!("{clock} 完成"));
+        card.english = true;
+        assert_eq!(footer(&card, complete, ts), format!("Done {clock}"));
     }
 }

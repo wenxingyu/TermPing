@@ -416,7 +416,7 @@ impl CardWindow {
         } else {
             "关闭通知"
         };
-        let duration = appearance::duration(card);
+        let duration = appearance::footer(card, notice.kind, notice.timestamp);
         let divider = bottom + px(12);
         let footer = divider + px(10);
         let action_height = px(30);

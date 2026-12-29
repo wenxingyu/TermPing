@@ -23,6 +23,8 @@ struct Notice {
     card: DesktopCard,
     source: String,
     kind: NotificationKind,
+    #[serde(default)]
+    timestamp: u64,
     dark: bool,
     seconds: u64,
     workspace: Option<Workspace>,
@@ -82,6 +84,7 @@ pub(super) fn popup(
         card: DesktopCard::for_popup(note, settings),
         source: note.source.clone(),
         kind: note.kind,
+        timestamp: note.timestamp,
         dark,
         seconds,
         workspace,
@@ -170,6 +173,7 @@ mod tests {
             dark: false,
             source: "codex".into(),
             kind: NotificationKind::Complete,
+            timestamp: 1_700_000_000_000,
             seconds: 0,
             workspace: None,
         };
