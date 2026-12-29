@@ -104,7 +104,7 @@ impl SourceAdapter for Claude {
         }
         let mut event = hook_completion(ID, value, call.now.0, output);
         event.user_text.clone_from(&turn.user);
-        event.duration_ms = turn.duration();
+        event.duration_ms = turn.stop_duration(&event.output, call.now.0);
         let session = event.session_id.clone().unwrap_or_default();
         event.session_title = turn
             .title()
@@ -148,7 +148,7 @@ fn stop_turn(
                 Some("user") if !has_block(&record, "tool_result") => {
                     user_id = text(&record["uuid"]);
                 }
-                Some("assistant") if !has_reply && text(&record["message"]).is_empty() => {
+                Some("assistant") if text(&record["message"]).is_empty() => {
                     // An earlier progress message is not the final answer.
                     turn.assistant.clear();
                     turn.assistant_at = None;
@@ -409,8 +409,15 @@ fn has_block(record: &Value, kind: &str) -> bool {
 }
 
 impl Turn {
-    fn duration(&self) -> Option<u64> {
-        self.assistant_at?.checked_sub(self.user_at?)
+    fn stop_duration(&self, reply: &str, stopped_at: u64) -> Option<u64> {
+        // Stop can supply the final reply while the transcript still contains
+        // only a progress update. Never pair that update's time with the reply.
+        let end = if !self.waiting_on_tool && self.assistant == reply {
+            self.assistant_at?
+        } else {
+            stopped_at
+        };
+        end.checked_sub(self.user_at?)
     }
 
     fn title(&self) -> Option<String> {

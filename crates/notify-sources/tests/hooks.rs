@@ -1287,22 +1287,46 @@ fn claude_stop_prefers_hook_reply_over_unflushed_tool_state() {
     let root = tempfile::tempdir().unwrap();
     let ctx = context(root.path(), Platform::current());
     let transcript = root.path().join("stop.jsonl");
-    let records = [
-        json!({"type":"user","entrypoint":"cli","message":"question"}),
-        json!({"type":"assistant","message":{"content":[{"type":"tool_use"}]}}),
+    let mut records = vec![
+        json!({"type":"user","entrypoint":"cli","timestamp":1000,"message":"question"}),
+        json!({"type":"assistant","timestamp":11000,"message":"working on it"}),
     ];
-    fs::write(&transcript, records.map(|r| r.to_string()).join("\n")).unwrap();
-    let event = norm(
-        &ctx,
-        SourceId::Claude,
-        json!({
-            "hook_event_name":"Stop","session_id":"s","transcript_path":transcript,
-            "last_assistant_message":"final answer"
-        }),
-        2000,
-        None,
-    )
-    .unwrap();
+    let stop = |records: &[Value], now| {
+        fs::write(
+            &transcript,
+            records
+                .iter()
+                .map(Value::to_string)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+        .unwrap();
+        norm(
+            &ctx,
+            SourceId::Claude,
+            json!({
+                "hook_event_name":"Stop","session_id":"s","transcript_path":transcript,
+                "last_assistant_message":"final answer"
+            }),
+            now,
+            None,
+        )
+        .unwrap()
+    };
+    // The file still ends at the 10-second progress update when Stop fires.
+    assert_eq!(stop(&records, 57000).duration_ms, Some(56000));
+    records.push(
+        json!({"type":"assistant","timestamp":12000,"message":{"content":[{"type":"tool_use"}]}}),
+    );
+    records.push(
+        json!({"type":"user","timestamp":45000,"message":{"content":[{"type":"tool_result"}]}}),
+    );
+    let event = stop(&records, 57000);
     assert_eq!(event.output, "final answer");
     assert_eq!(event.user_text, "question");
+    assert_eq!(event.duration_ms, Some(56000));
+
+    // Once the reply is on disk, a delayed hook must not inflate the time.
+    records.push(json!({"type":"assistant","timestamp":57000,"message":"final answer"}));
+    assert_eq!(stop(&records, 62000).duration_ms, Some(56000));
 }
