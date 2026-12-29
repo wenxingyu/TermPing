@@ -115,7 +115,7 @@ jobs:
             target: x86_64-pc-windows-msvc
             script: dist:windows
           - platform: macos-arm64
-            runner: macos-15
+            runner: macos-15-intel
             target: aarch64-apple-darwin
             script: dist:mac
           - platform: linux-x64
@@ -157,7 +157,20 @@ jobs:
       - run: npm ci --no-audit --no-fund --registry https://registry.npmjs.org
       - run: npm run typecheck
       - run: cargo test --locked --workspace
-      - run: cargo build --release --locked -p notify-cli -p notify-sources --bins
+      - name: Prepare Intel test runtime and install Apple Silicon target
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add aarch64-apple-darwin
+          npm run build:runtime
+      - name: Build release CLI and hooks
+        shell: bash
+        env:
+          RUST_TARGET: ${{ matrix.target }}
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            set -- --target "$RUST_TARGET"
+          fi
+          cargo build --release --locked -p notify-cli -p notify-sources --bins "$@"
       - name: Build desktop bundle
         env:
           BUILD_SCRIPT: ${{ matrix.script }}
@@ -166,7 +179,11 @@ jobs:
           if [[ "$RUNNER_OS" == Linux ]]; then
             export APPIMAGE_EXTRACT_AND_RUN=1
           fi
-          npm run "$BUILD_SCRIPT" -- -- --locked
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            npm run "$BUILD_SCRIPT" -- --target aarch64-apple-darwin -- --locked
+          else
+            npm run "$BUILD_SCRIPT" -- -- --locked
+          fi
       - name: Verify desktop services
         run: cargo test --locked --release --manifest-path src-tauri/Cargo.toml
       - name: Assemble packages, checksums and SBOMs

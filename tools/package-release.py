@@ -60,7 +60,7 @@ def rust_inventory(manifest, target):
     return packages, graph, data["target_directory"]
 
 
-def components_for(manifest, binaries, target):
+def components_for(manifest, binaries, target, *, cross=False):
     packages, graph, target_dir = rust_inventory(manifest, target)
     roots = [key for key, pkg in packages.items() if not pkg["external"] and pkg["name"] in binaries]
     if len(roots) != len(binaries):
@@ -85,7 +85,8 @@ def components_for(manifest, binaries, target):
                 continue
             edges[ref].add(packages[dependent]["ref"])
             pending.append((dependent, next_scope))
-    return inventory, edges, [packages[key]["ref"] for key in roots], Path(target_dir) / "release"
+    build = Path(target_dir) / target if cross else Path(target_dir)
+    return inventory, edges, [packages[key]["ref"] for key in roots], build / "release"
 
 
 def npm_inventory():
@@ -219,12 +220,14 @@ def notices(path, inventory, *, linux):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--target", choices=PLATFORMS, help="Expected native Rust target")
+    parser.add_argument("--target", choices=PLATFORMS, help="Expected release target")
     args = parser.parse_args()
     compiler = subprocess.check_output(["rustc", "-vV"], cwd=ROOT, encoding="utf8")
-    target = next(line.split()[1] for line in compiler.splitlines() if line.startswith("host: "))
-    if target not in PLATFORMS or args.target and args.target != target:
-        parser.error(f"Unexpected Rust host {target} (expected {args.target or 'a supported target'})")
+    host = next(line.split()[1] for line in compiler.splitlines() if line.startswith("host: "))
+    target = args.target or host
+    cross = host != target
+    if target not in PLATFORMS or cross and (host, target) != ("x86_64-apple-darwin", "aarch64-apple-darwin"):
+        parser.error(f"Unsupported Rust host/target pair: {host} -> {target}")
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     version = json.loads((ROOT / "package.json").read_text(encoding="utf8"))["version"]
@@ -237,9 +240,9 @@ def main():
     if version != desktop_version or version != desktop_package["version"]:
         raise ValueError("Package, Tauri, and desktop Cargo versions must match")
     cli, cli_edges, cli_roots, cli_path = components_for(
-        ROOT / "Cargo.toml", {"notify-cli", "notify-sources"}, target)
+        ROOT / "Cargo.toml", {"notify-cli", "notify-sources"}, target, cross=cross)
     gui, gui_edges, gui_roots, gui_path = components_for(
-        desktop_manifest, {desktop_name}, target)
+        desktop_manifest, {desktop_name}, target, cross=cross)
     npm, npm_edges, npm_roots = npm_inventory()
     platform, bundle_formats = PLATFORMS[target]
     windows = "-windows-" in target
@@ -260,6 +263,11 @@ def main():
         installers.append(installer)
     if platform == "macos-arm64":
         app = gui_path / "bundle" / "macos" / f"{product}.app"
+        executables = app / "Contents" / "MacOS"
+        for binary in [*cli_files, *desktop_files, executables / desktop_name, executables / "termping"]:
+            archs = subprocess.check_output(["lipo", "-archs", str(binary)], encoding="utf8").split()
+            if archs != ["arm64"]:
+                raise ValueError(f"Expected arm64 executable: {binary} ({archs})")
         archive_path = output / f"{start}.app.tar.gz"
         with tarfile.open(archive_path, "w:gz") as archive:
             archive.add(app, arcname=app.name)
