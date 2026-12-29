@@ -21,6 +21,7 @@ import WatchPanel from '@/components/WatchPanel';
 import HooksPanel from '@/components/HooksPanel';
 import SummaryPanel from '@/components/SummaryPanel';
 import AdvancedPanel from '@/components/AdvancedPanel';
+import NetworkPanel from '@/components/NetworkPanel';
 import AboutProjectPanel from '@/components/AboutProjectPanel';
 import QuickStartCard from '@/components/QuickStartCard';
 import CloseDialog from '@/components/CloseDialog';
@@ -33,7 +34,7 @@ const QUICK_START_DISMISSED_KEY = 'termping-quick-start-dismissed';
 export default function App() {
   const { i18n } = useTranslation();
   const { config, load, save, update, loading, error, saveError, setConfig, flush } = useConfig();
-  const release = useUpdateCheck(VERSION, flush);
+  const release = useUpdateCheck(VERSION, config, flush);
   const watch = useWatch();
   const changeTheme = useCallback((desktopTheme: ThemeMode) => {
     update(c => ({ ...c, ui: { ...c.ui, desktopTheme } }));
@@ -471,8 +472,11 @@ export default function App() {
                 onAutostartChange={handleAutostartChange}
               />
             )}
+            {activePanel === 'network' && (
+              <NetworkPanel config={config} update={update} flush={flush} version={VERSION} release={release} />
+            )}
             {activePanel === 'about-project' && (
-              <AboutProjectPanel currentVersion={VERSION} {...release} />
+              <AboutProjectPanel currentVersion={VERSION} onUpdates={() => navigateToPanel('network')} />
             )}
           </PageContext.Provider>
         </div>

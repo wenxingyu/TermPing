@@ -82,6 +82,10 @@ function fixture({ initial, scenario }) {
   }
   let config = structuredClone(initial);
   config.ui.language = scenario.lang;
+  if (scenario.update === 'manual') {
+    config.ui.autoCheckUpdates = false;
+    config.ui.autoDownloadUpdates = false;
+  }
   if (scenario.expanded) {
     config.summary.enabled = true;
     config.summary.apiUrl = 'https://example.invalid/v1';
@@ -136,13 +140,16 @@ function fixture({ initial, scenario }) {
     }
     if (command === 'plugin:event|unlisten') return events.get(args.event)?.delete(args.eventId);
     if (command.startsWith('plugin:window|')) return null;
+    if (command === 'desktop_update_info') return { installable: scenario.update !== 'portable', environment: scenario.update === 'manual' };
+    if (command === 'desktop_test_update_proxy') return 126;
     if (command === 'desktop_prepare_update') {
-      if (!scenario.update) return false;
-      if (scenario.update === 'offline') return true;
-      args.progress.onmessage({ status: 'downloading', version: '9.8.7' });
+      if (scenario.update === 'offline') return;
+      const version = scenario.update ? '9.8.7' : scenario.version;
+      const ready = !!scenario.update && scenario.update !== 'portable' && args.download;
+      if (ready) args.progress.onmessage({ status: 'downloading', version });
       args.progress.onmessage(scenario.update === 'invalid'
-        ? { status: 'failed' } : { status: 'checked', version: '9.8.7' });
-      return true;
+        ? { status: 'failed' } : { status: 'checked', version, ready });
+      return;
     }
     if (command === 'desktop_install_update') return null;
     if (command === 'get_startup_status') return startup;
@@ -248,7 +255,7 @@ async function browserState(browser, url, scenario) {
     HTMLDialogElement.prototype.showModal = () => { throw new Error('Native modal used on Linux'); };
     HTMLDialogElement.prototype.close = () => { throw new Error('Native close used on Linux'); };
   });
-  await context.addInitScript(fixture, { initial: defaults, scenario });
+  await context.addInitScript(fixture, { initial: defaults, scenario: { ...scenario, version: projectVersion } });
   for (const [repository, version] of [
     ['ZekerTop/ai-cli-complete-notify', baselineVersion],
     ['wenxingyu/TermPing', projectVersion],
@@ -363,17 +370,56 @@ async function checkHighDpi(browser, url) {
 }
 
 async function checkAutomaticUpdate(browser, url) {
-  for (const update of ['valid', 'invalid', 'offline']) {
+  for (const update of ['manual', 'portable', 'valid', 'invalid', 'offline']) {
     const { context, page, errors } = await browserState(browser, url,
       { width: 1280, height: 860, lang: 'en', theme: 'light', update });
     try {
       page.setDefaultTimeout(6000);
       await page.locator('#quick-start-title').waitFor();
-      await navigate(page, 'about-project');
+      await navigate(page, 'network');
       const install = page.getByRole('button', { name: 'Install and restart' });
       const installs = () => page.evaluate(() => window.__desktopFixture.calls
         .filter(call => call.command === 'desktop_install_update').map(call => call.args.version));
-      if (update === 'offline') {
+      if (update === 'manual') {
+        await page.getByText(/Active · TERMPING_UPDATE_PROXY/).waitFor();
+        const requests = () => page.evaluate(() => window.__desktopFixture.calls
+          .filter(c => c.command === 'desktop_prepare_update').map(c => c.args.download));
+        assert.deepEqual(await requests(), []);
+        await page.getByLabel('Manual', { exact: true }).check();
+        const address = page.getByLabel('Proxy URL');
+        await address.fill('http://user@localhost');
+        assert.equal(await page.getByText('Test connection', { exact: true }).isDisabled(), true);
+        await address.fill('http://127.0.0.1:7890');
+        await page.getByText('Test connection', { exact: true }).click();
+        await page.getByText('GitHub reachable · 126 ms').waitFor();
+        assert.equal(await page.evaluate(() => window.__desktopFixture.calls
+          .find(c => c.command === 'desktop_test_update_proxy').args.settings.updateProxyUrl), 'http://127.0.0.1:7890');
+        await page.getByText('Save proxy settings', { exact: true }).click();
+        await page.getByText('Proxy settings saved').waitFor();
+        await navigate(page, 'about-project');
+        await page.locator('main').getByText('Network & updates', { exact: true }).click();
+        assert.equal(await address.inputValue(), 'http://127.0.0.1:7890');
+        await page.getByText('Check for updates', { exact: true }).click();
+        await page.getByText('Download and verify', { exact: true }).waitFor();
+        assert.deepEqual(await requests(), [false]);
+        assert.equal(await install.count(), 0);
+        await page.getByText('Download and verify', { exact: true }).click();
+        await install.waitFor();
+        assert.deepEqual(await requests(), [false, true]);
+        assert.deepEqual(await installs(), []);
+        await page.getByLabel('No proxy', { exact: true }).check();
+        await page.getByText('Save proxy settings', { exact: true }).click();
+        await page.waitForFunction(() => window.__desktopFixture.snapshot().config.ui.updateProxyMode === 'direct');
+        await page.getByLabel('Download automatically').check();
+        await page.getByLabel('Check automatically').check();
+        await page.waitForFunction(() => window.__desktopFixture.snapshot().config.ui.autoCheckUpdates === true &&
+          window.__desktopFixture.snapshot().config.ui.autoDownloadUpdates === true);
+      } else if (update === 'portable') {
+        await page.getByText(/This installation requires a manual download/).waitFor();
+        assert.equal(await page.getByLabel('Download automatically').isDisabled(), true);
+        assert.equal(await page.getByText('Download and verify', { exact: true }).count(), 0);
+        assert.equal(await install.count(), 0);
+      } else if (update === 'offline') {
         const toggle = page.locator('.watch-toggle input');
         await page.locator('.watch-toggle input:checked:enabled').waitFor();
         await page.locator('.watch-toggle label.switch').click();
@@ -391,7 +437,7 @@ async function checkAutomaticUpdate(browser, url) {
         await page.getByText('91 total', { exact: false }).waitFor();
         assert.equal(await toggle.isChecked(), false);
         await page.locator('.watch-toggle label.switch').click();
-        await navigate(page, 'about-project');
+        await navigate(page, 'network');
         await page.getByText(/Unable to check GitHub/).waitFor({ timeout: 18000 });
         await page.getByText('Watch status unknown').waitFor({ timeout: 14000 });
         await page.evaluate(() => window.__desktopFixture.emit('desktop-watch-status',
@@ -569,10 +615,11 @@ async function behavior(browser, url) {
   actions.push('light, system, external theme change and dark popup preference');
   await navigate(page, 'about-project');
   await page.locator('main').getByRole('heading', { name: 'TermPing', exact: true }).waitFor();
-  await page.getByText('You are using the latest public version.').waitFor();
   await page.getByRole('button', { name: 'Open project repo' }).click();
   await page.waitForFunction(() => window.__desktopFixture.calls.some(({ command, args }) =>
     command === 'desktop_open' && args.target.url === 'https://github.com/wenxingyu/TermPing'));
+  await navigate(page, 'network');
+  await page.getByText('You are using the latest public version.').waitFor();
   actions.push('current project branding, repository link and release check');
   assert.deepEqual(errors, []);
   await context.close();

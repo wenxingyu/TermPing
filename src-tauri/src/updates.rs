@@ -49,7 +49,7 @@ fn expected_url(version: &str, target: &str) -> Option<String> {
 #[serde(tag = "status", rename_all = "camelCase")]
 pub(crate) enum Progress {
     Downloading { version: String },
-    Checked { version: String },
+    Checked { version: String, ready: bool },
     Failed,
 }
 
@@ -61,36 +61,131 @@ fn parse_proxy(value: &str) -> Result<url::Url> {
     Ok(url)
 }
 
+#[derive(serde::Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+enum ProxyMode {
+    #[default]
+    System,
+    Manual,
+    Direct,
+}
+
+#[derive(serde::Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub(crate) struct ProxySettings {
+    update_proxy_mode: ProxyMode,
+    update_proxy_url: String,
+}
+
+enum Route {
+    System,
+    Proxy(url::Url),
+    Direct,
+}
+
+impl ProxySettings {
+    fn route(&self, env: Option<&str>) -> Result<Route> {
+        match self.update_proxy_mode {
+            ProxyMode::Direct => Ok(Route::Direct),
+            ProxyMode::System => match env {
+                Some(value) => parse_proxy(value).map(Route::Proxy),
+                None => Ok(Route::System),
+            },
+            ProxyMode::Manual => {
+                let url = parse_proxy(&self.update_proxy_url)?;
+                if !url.username().is_empty()
+                    || url.password().is_some()
+                    || url.path() != "/"
+                    || url.query().is_some()
+                    || url.fragment().is_some()
+                {
+                    return Err(failure("Expected an HTTP proxy origin without credentials"));
+                }
+                Ok(Route::Proxy(url))
+            }
+        }
+    }
+}
+
+fn updater(app: &AppHandle, settings: &ProxySettings) -> Result<tauri_plugin_updater::Updater> {
+    let env = app.state::<super::DesktopService>().update_proxy();
+    let builder = app.updater_builder().timeout(Duration::from_secs(12));
+    match settings.route(env.as_deref())? {
+        Route::System => builder,
+        Route::Proxy(url) => builder.proxy(url),
+        Route::Direct => builder.no_proxy(),
+    }
+    .build()
+    .map_err(failure)
+}
+
+#[tauri::command]
+pub(crate) async fn desktop_update_info(
+    window: WebviewWindow,
+    app: AppHandle,
+) -> Result<serde_json::Value> {
+    trusted(&window)?;
+    let installable = supported(&app);
+    tauri::async_runtime::spawn_blocking(move || {
+        let env = app
+            .state::<super::DesktopService>()
+            .update_proxy()
+            .is_some();
+        // Never expose proxy credentials from the environment to the webview.
+        serde_json::json!({"installable": installable, "environment": env})
+    })
+    .await
+    .map_err(failure)
+}
+
+#[tauri::command]
+pub(crate) async fn desktop_test_update_proxy(
+    window: WebviewWindow,
+    app: AppHandle,
+    settings: ProxySettings,
+) -> Result<u64> {
+    trusted(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let client = updater(&app, &settings)?;
+        let start = std::time::Instant::now();
+        tauri::async_runtime::block_on(client.check()).map_err(failure)?;
+        Ok(start.elapsed().as_millis() as u64)
+    })
+    .await
+    .map_err(failure)?
+}
+
 // Return immediately so a slow network request never occupies a WebKit IPC request.
 #[tauri::command]
 pub(crate) fn desktop_prepare_update(
     window: WebviewWindow,
     app: AppHandle,
     progress: Channel<Progress>,
-) -> Result<bool> {
+    download: bool,
+) -> Result<()> {
     trusted(&window)?;
-    if !supported(&app) {
-        return Ok(false);
-    }
+    let download = download && supported(&app);
     tauri::async_runtime::spawn_blocking(move || {
-        let result = tauri::async_runtime::block_on(prepare(&app, &progress));
+        let result = tauri::async_runtime::block_on(prepare(&app, &progress, download));
         let _ = progress.send(match result {
-            Ok(version) => Progress::Checked { version },
+            Ok((version, ready)) => Progress::Checked { version, ready },
             Err(_) => Progress::Failed,
         });
     });
-    Ok(true)
+    Ok(())
 }
 
-async fn prepare(app: &AppHandle, progress: &Channel<Progress>) -> Result<String> {
+async fn prepare(
+    app: &AppHandle,
+    progress: &Channel<Progress>,
+    download: bool,
+) -> Result<(String, bool)> {
     let pending = app.state::<Pending>();
-    let mut builder = app.updater_builder().timeout(Duration::from_secs(12));
-    if let Some(value) = app.state::<super::DesktopService>().update_proxy() {
-        builder = builder.proxy(parse_proxy(&value)?);
-    }
-    let updater = builder.build().map_err(failure)?;
+    let snapshot = app.state::<super::DesktopService>().config()?;
+    let settings = serde_json::from_value(snapshot.config["ui"].clone()).map_err(failure)?;
+    let updater = updater(app, &settings)?;
     let Some(mut update) = updater.check().await.map_err(failure)? else {
-        return Ok(app.package_info().version.to_string());
+        return Ok((app.package_info().version.to_string(), false));
     };
     let version = update.version.clone();
     if expected_url(&version, std::env::consts::OS).as_deref() != Some(update.download_url.as_str())
@@ -106,7 +201,10 @@ async fn prepare(app: &AppHandle, progress: &Channel<Progress>) -> Result<String
             cached.version == version && cached.signature == update.signature
         })
     {
-        return Ok(version);
+        return Ok((version, true));
+    }
+    if !download {
+        return Ok((version, false));
     }
     update.timeout = Some(Duration::from_secs(300));
     progress
@@ -116,7 +214,7 @@ async fn prepare(app: &AppHandle, progress: &Channel<Progress>) -> Result<String
         .map_err(failure)?;
     let bytes = update.download(|_, _| {}, || {}).await.map_err(failure)?;
     *pending.0.lock().map_err(failure)? = Some((update, bytes));
-    Ok(version)
+    Ok((version, true))
 }
 
 #[tauri::command]
@@ -161,6 +259,30 @@ mod tests {
         assert!(parse_proxy("https://proxy.example.org").is_ok());
         assert!(parse_proxy("file:///secret").is_err());
         assert!(parse_proxy("invalid").is_err());
+    }
+
+    #[test]
+    fn update_proxy_priority_and_manual_validation() {
+        let env = Some("http://proxy.example:7777");
+        let defaults = ProxySettings::default();
+        assert!(matches!(defaults.route(None), Ok(Route::System)));
+        assert!(matches!(defaults.route(env), Ok(Route::Proxy(url)) if url.port() == Some(7777)));
+        let mut settings: ProxySettings = serde_json::from_value(serde_json::json!({
+            "updateProxyMode":"manual", "updateProxyUrl":"http://localhost:7890"
+        }))
+        .unwrap();
+        assert!(matches!(settings.route(env), Ok(Route::Proxy(url)) if url.port() == Some(7890)));
+        for invalid in [
+            "",
+            "ftp://localhost",
+            "http://user@host",
+            "http://host/path",
+        ] {
+            settings.update_proxy_url = invalid.into();
+            assert!(settings.route(env).is_err());
+        }
+        settings.update_proxy_mode = ProxyMode::Direct;
+        assert!(matches!(settings.route(env), Ok(Route::Direct)));
     }
 
     #[test]

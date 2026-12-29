@@ -458,6 +458,8 @@ pub fn run() {
             set_dock_hidden,
             desktop_reveal,
             desktop_quit,
+            updates::desktop_update_info,
+            updates::desktop_test_update_proxy,
             updates::desktop_prepare_update,
             updates::desktop_install_update,
             desktop_notifications_ready,

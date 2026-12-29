@@ -371,6 +371,30 @@ select {
   background: var(--bg1);
   border-radius: 8px;
 }
+.network-settings h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.network-settings h3 svg { color: var(--accent); }
+.proxy-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  cursor: pointer;
+}
+.proxy-option[data-selected='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.network-settings .switch { flex-shrink: 0; }
+.network-settings p { overflow-wrap: anywhere; }
 .loading-card {
   max-width: 620px;
   padding: 24px;

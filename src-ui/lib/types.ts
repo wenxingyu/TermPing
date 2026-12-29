@@ -29,6 +29,10 @@ export interface AppConfig {
     autostart: boolean;
     silentStart: boolean;
     showUserGuide: boolean;
+    updateProxyMode?: 'system' | 'manual' | 'direct';
+    updateProxyUrl?: string;
+    autoCheckUpdates?: boolean;
+    autoDownloadUpdates?: boolean;
     watchLogRetentionDays: number;
     autoFocusOnNotify: boolean;
     forceMaximizeOnFocus: boolean;

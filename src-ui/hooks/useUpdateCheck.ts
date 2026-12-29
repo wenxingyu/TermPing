@@ -1,92 +1,84 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Channel } from '@tauri-apps/api/core';
 import { desktopInvoke, withDeadline } from '@/lib/desktop';
-import { checkLatestRelease, PROJECT_URL, type UpdateCheckResult } from '@/lib/update-check.mts';
+import type { AppConfig } from '@/lib/types';
 
-export type UpdateViewState = { status: 'checking' | 'error' } | UpdateCheckResult;
-export type UpdatePhase = 'idle' | 'downloading' | 'ready' | 'installing' | 'installFailed' | 'downloadFailed';
+type Progress = { status: 'downloading'; version: string } | { status: 'failed' }
+  | { status: 'checked'; version: string; ready: boolean };
+type Phase = 'idle' | 'checking' | 'error' | 'upToDate' | 'available' | 'downloading'
+  | 'ready' | 'installing' | 'installFailed' | 'downloadFailed';
 
-export function useUpdateCheck(currentVersion: string, flush: () => Promise<unknown>) {
-  const [updateState, setUpdateState] = useState<UpdateViewState>({ status: 'checking' });
-  const [phase, setPhase] = useState<UpdatePhase>('idle');
-  const [hasUpdate, setHasUpdate] = useState(false);
+function prepareUpdate(download: boolean, downloading: (version: string) => void) {
+  const progress = new Channel<Progress>();
+  let timer: number;
+  return new Promise<Extract<Progress, { status: 'checked' }>>((resolve, reject) => {
+    timer = window.setTimeout(() => reject(new Error('Check timed out')), 16000);
+    progress.onmessage = message => {
+      if (message.status === 'failed') return reject(new Error('Update failed'));
+      if (message.status === 'checked') return resolve(message);
+      downloading(message.version);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => reject(new Error('Download timed out')), 310000);
+    };
+    void desktopInvoke('desktop_prepare_update', { progress, download }).catch(reject);
+  }).finally(() => {
+    progress.onmessage = () => {};
+    window.clearTimeout(timer);
+  });
+}
+
+export function useUpdateCheck(currentVersion: string, config: AppConfig | null, flush: () => Promise<AppConfig | null>) {
+  const [phase, setPhase] = useState<Phase>('idle');
+  const [latest, setLatest] = useState('');
+  const [lastChecked, setLastChecked] = useState(() => {
+    try { return Number(localStorage.getItem('termping-last-check')) || 0; } catch { return 0; }
+  });
   const busy = useRef(false);
-
-  const runUpdateCheck = useCallback(async () => {
+  const auto = !!config && config.ui.autoCheckUpdates !== false;
+  const runUpdateCheck = useCallback(async (forceDownload = false) => {
     if (busy.current) return;
     busy.current = true;
-    setUpdateState({ status: 'checking' });
-    setPhase('idle');
+    setPhase('checking');
+    let downloading = false;
     try {
-      let downloading = '';
-      type Progress = { status: 'downloading' | 'checked'; version: string } | { status: 'failed' };
-      // Each check owns its channel. Ignore late messages after a timeout or retry.
-      const progress = new Channel<Progress>();
-      let timer: number | undefined;
-      let version: string | null;
-      let failed = false;
-      try {
-        version = await new Promise<string | null>((resolve, reject) => {
-          timer = window.setTimeout(() => reject(new Error('Check timed out')), 16000);
-          progress.onmessage = (message) => {
-            if (message.status === 'failed') return reject(new Error('Update failed'));
-            if (message.status === 'checked') return resolve(message.version);
-            downloading = message.version;
-            setPhase('downloading');
-            window.clearTimeout(timer);
-            timer = window.setTimeout(() => reject(new Error('Download timed out')), 310000);
-          };
-          void desktopInvoke<boolean>('desktop_prepare_update', { progress })
-            .then(started => { if (!started) resolve(null); }, reject);
-        });
-      } catch (error) {
-        if (!downloading) throw error;
-        failed = true;
-        version = downloading;
-      } finally {
-        progress.onmessage = () => {};
-        window.clearTimeout(timer);
-      }
-      if (!version) {
-        const result = await withDeadline(checkLatestRelease(currentVersion), 12000);
-        setUpdateState(result);
-        setHasUpdate(result.status === 'update-available');
-        return;
-      }
-      const available = version !== currentVersion;
-      setUpdateState({
-        status: available ? 'update-available' : 'up-to-date',
-        currentVersion, latestVersion: version,
-        releaseUrl: PROJECT_URL + '/releases/tag/v' + version,
+      const saved = await withDeadline(flush(), 8000);
+      if (!saved) throw new Error('Settings not saved');
+      const result = await prepareUpdate(forceDownload || saved.ui.autoDownloadUpdates !== false, version => {
+        downloading = true;
+        setLatest(version);
+        setPhase('downloading');
       });
-      setHasUpdate(available);
-      setPhase(failed ? 'downloadFailed' : available ? 'ready' : 'idle');
+      setLatest(result.version);
+      setPhase(result.ready ? 'ready' : result.version !== currentVersion ? 'available' : 'upToDate');
     } catch {
-      setPhase('idle');
-      setUpdateState({ status: 'error' });
+      setPhase(downloading ? 'downloadFailed' : 'error');
     } finally {
+      const time = Date.now();
+      setLastChecked(time);
+      try { localStorage.setItem('termping-last-check', String(time)); } catch {}
       busy.current = false;
     }
-  }, [currentVersion]);
+  }, [currentVersion, flush]);
 
   const installUpdate = useCallback(async () => {
-    if (busy.current || phase !== 'ready' || updateState.status !== 'update-available') return;
+    if (busy.current || phase !== 'ready' || !latest) return;
     busy.current = true;
     setPhase('installing');
     try {
       if (!await flush()) throw new Error('Pending settings were not saved');
-      await desktopInvoke('desktop_install_update', { version: updateState.latestVersion });
+      await desktopInvoke('desktop_install_update', { version: latest });
     } catch {
       busy.current = false;
       setPhase('installFailed');
     }
-  }, [flush, phase, updateState]);
+  }, [flush, phase, latest]);
 
   useEffect(() => {
+    if (!auto) return;
     void runUpdateCheck();
     const timer = window.setInterval(() => void runUpdateCheck(), 60 * 60 * 1000);
     return () => window.clearInterval(timer);
-  }, [runUpdateCheck]);
+  }, [auto, runUpdateCheck]);
 
-  return { updateState, hasUpdate, runUpdateCheck, phase, installUpdate };
+  return { latest, lastChecked, hasUpdate: !!latest && latest !== currentVersion, runUpdateCheck, phase, installUpdate };
 }

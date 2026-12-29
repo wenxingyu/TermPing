@@ -8,6 +8,7 @@ import {
   ChevronsLeft,
   ChevronsRight,
   Info,
+  Globe,
   LayoutDashboard,
   Plug,
   Puzzle,
@@ -28,13 +29,14 @@ export const pageIcons = {
   watch: Radio,
   summary: Sparkles,
   system: Settings,
+  network: Globe,
   'about-project': Info,
   guide: BookOpen,
 };
 const groups = [
   ['center', 'overview', 'notifications', 'sources'],
   ['services', 'integrations', 'third-party', 'watch', 'summary'],
-  ['preferences', 'system', 'about-project'],
+  ['preferences', 'system', 'network', 'about-project'],
 ] as const;
 
 interface Props {
@@ -157,8 +159,8 @@ export default function Sidebar({
           {!folded && (
             <button
               className="version"
-              title={hasUpdate ? t('aboutProject.update.newVersionHint') : t('section.aboutProject.title')}
-              onClick={() => { onNavigate('about-project'); closeCompactMenu(); }}
+              title={hasUpdate ? t('aboutProject.update.newVersionHint') : t('nav.network')}
+              onClick={() => { onNavigate('network'); closeCompactMenu(); }}
             >
               v{version}
               {hasUpdate && <i />}
