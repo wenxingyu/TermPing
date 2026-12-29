@@ -161,7 +161,7 @@ mod tests {
         let mut notice = Notice {
             card: DesktopCard {
                 heading: "Build complete".into(),
-                context: "Codex · demo".into(),
+                context: "demo".into(),
                 prompt: String::new(),
                 result: "Checks passed".into(),
                 duration: "1m 20s".into(),
@@ -184,19 +184,20 @@ mod tests {
                 let px = |n: i32| ((n * dpi + 48) / 96) as i16;
                 assert_eq!(image.width, px(394) as u16);
                 if dpi == 96 {
-                    assert_eq!(image.height, 151);
+                    assert_eq!(image.height, 160);
                     let pixel = |x: usize, y: usize| {
                         let pos = (y * usize::from(image.width) + x) * 4;
                         &image.pixels[pos..pos + 3]
                     };
                     assert_eq!(pixel(53, 49), &[0x5c, 0x96, 0x05]); // completion badge
-                    assert_eq!(pixel(16, 97), &[0xf2, 0xe8, 0xe1]); // footer divider
+                    assert_eq!(pixel(16, 64), &[0xf2, 0xe8, 0xe1]); // header divider
+                    assert_eq!(pixel(16, 106), &[0xf2, 0xe8, 0xe1]); // footer divider
                     assert_eq!(
                         image.pressed(364, 24).unwrap().geometry(),
                         (350, 10, 28, 28)
                     );
-                    let (x, y, w, h) = image.pressed(350, 122).unwrap().geometry();
-                    assert_eq!((x + w as i16, y, h), (378, 107, 30));
+                    let (x, y, w, h) = image.pressed(350, 131).unwrap().geometry();
+                    assert_eq!((x + w as i16, y, h), (378, 116, 30));
                 }
                 assert_eq!(
                     image.pixels.len(),
