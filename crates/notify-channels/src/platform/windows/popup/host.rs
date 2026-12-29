@@ -437,7 +437,7 @@ mod tests {
             protocol: PROTOCOL,
             card: DesktopCard {
                 heading: format!("任务 {id}"),
-                context: "Claude 已完成 · 示例项目".into(),
+                context: "示例项目".into(),
                 result: "第一行\n第二行".into(),
                 prompt: String::new(),
                 duration: "10s".into(),

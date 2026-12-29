@@ -200,19 +200,21 @@ impl DesktopCard {
                 (NotificationKind::Error, false) => format!("{source} 失败"),
             };
             card.prompt.clear();
-            let mut context = Vec::new();
             if note.kind == NotificationKind::Complete {
-                card.heading = [&task, &session, &name]
+                card.heading = [&session, &task, &name]
                     .into_iter()
                     .find(|s| {
                         !s.is_empty()
                             && !matches!(s.as_str(), "Claude 完成" | "Codex 完成" | "任务已完成")
                     })
                     .cloned()
-                    .unwrap_or_else(|| status.clone());
-                if card.heading != status {
-                    context.push(status);
+                    .unwrap_or(status);
+                if project != card.heading {
+                    card.context = project;
+                } else {
+                    card.context.clear();
                 }
+                return card;
             } else {
                 card.heading = status;
                 if note.kind == NotificationKind::Confirm
@@ -231,6 +233,7 @@ impl DesktopCard {
                     };
                 }
             }
+            let mut context = Vec::new();
             for field in [project, task, session] {
                 if !field.is_empty() && field != card.heading && !context.contains(&field) {
                     context.push(field);

@@ -118,6 +118,7 @@ impl Palette {
                 surface: GetSysColor(COLOR_WINDOW),
                 border: GetSysColor(COLOR_WINDOWTEXT),
                 text: GetSysColor(COLOR_WINDOWTEXT),
+                body: GetSysColor(COLOR_WINDOWTEXT),
                 muted: GetSysColor(COLOR_WINDOWTEXT),
                 tile: GetSysColor(COLOR_BTNFACE),
                 action: GetSysColor(COLOR_HIGHLIGHT),
@@ -313,7 +314,7 @@ impl CardWindow {
         let theme = (!notice.follow_system).then_some(notice.dark);
         let palette = Palette::new(theme.unwrap_or_else(super::dark_theme), notice.kind);
         let [heading, body, small, button] = [
-            Font::new(px(15), FW_SEMIBOLD, card.english),
+            Font::new(px(16), FW_SEMIBOLD, card.english),
             Font::new(px(14), FW_NORMAL, card.english),
             Font::new(px(12), FW_NORMAL, card.english),
             Font::new(px(12), FW_SEMIBOLD, card.english),
@@ -364,7 +365,7 @@ impl CardWindow {
             if value.is_empty() {
                 continue;
             }
-            let top = bottom + px(10);
+            let top = bottom.max(px(appearance::HEADER_DIVIDER)) + px(10);
             let max_height = (available_height - top - px(66)).clamp(0, px(104));
             if max_height < px(18) {
                 break;
@@ -516,6 +517,8 @@ impl CardWindow {
         for text in &self.text {
             let color = if text.font == self._fonts[2].0 {
                 palette.muted
+            } else if text.font == self._fonts[1].0 {
+                palette.body
             } else {
                 palette.text
             };
@@ -534,6 +537,15 @@ impl CardWindow {
             px(10),
             palette.status,
         );
+        let header = px(appearance::HEADER_DIVIDER);
+        if self.divider > header + px(12) {
+            rounded(
+                dc,
+                rect(pad, header, self.bounds.right - pad, header + stroke),
+                0,
+                palette.border,
+            );
+        }
         rounded(
             dc,
             rect(

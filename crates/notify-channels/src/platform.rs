@@ -499,7 +499,7 @@ mod tests {
         note.task.output = "**First line**\n\n- Second line".into();
         let card = DesktopCard::for_popup(&note, &settings);
         assert_eq!(card.heading, "Check the installer");
-        assert_eq!(card.context, "Codex completed · project");
+        assert_eq!(card.context, "project");
         assert_eq!(card.result, "First line\nSecond line");
         assert!(card.prompt.is_empty());
         note.task.user_text.clear();
@@ -519,7 +519,7 @@ mod tests {
     }
 
     #[test]
-    fn popup_card_leads_claude_notice_with_task_name_and_status() {
+    fn popup_card_prefers_session_title_for_completion_and_status_for_alerts() {
         use notify_types::Task;
         let home = tempfile::tempdir().unwrap();
         let root = home.path();
@@ -556,11 +556,8 @@ mod tests {
             },
         };
         let card = DesktopCard::for_popup(&note, &settings);
-        assert_eq!(card.heading, "优化提示信息");
-        assert_eq!(
-            card.context,
-            "Claude 已完成 · termping · Session 标题显示与提示信息"
-        );
+        assert_eq!(card.heading, "Session 标题显示与提示信息");
+        assert_eq!(card.context, "termping");
         assert_eq!(card.result, "已修复登录超时。");
         assert_eq!(card.prompt, "");
         assert_eq!(card.duration, "1m 0s");
@@ -614,8 +611,13 @@ mod tests {
         note.kind = NotificationKind::Complete;
         note.task.output = "👋".repeat(200);
         let card = DesktopCard::for_popup(&note, &settings);
+        assert_eq!(card.heading, "Session 标题显示与提示信息");
+        assert_eq!(card.context, "termping");
+        note.session_title.clear();
+        note.cwd = None;
+        let card = DesktopCard::for_popup(&note, &settings);
         assert!(card.heading.ends_with('…'));
-        assert!(card.context.starts_with("Claude 已完成 · "));
+        assert!(card.context.is_empty());
         assert!(card.result.encode_utf16().count() <= 120);
     }
 }

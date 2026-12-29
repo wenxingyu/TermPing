@@ -4,6 +4,7 @@ use notify_types::NotificationKind;
 pub(crate) const WIDTH: i32 = 394;
 pub(crate) const PAD: i32 = 16;
 pub(crate) const RADIUS: i32 = 14;
+pub(crate) const HEADER_DIVIDER: i32 = 64;
 pub(crate) const GAP: i32 = 12;
 
 pub(crate) fn icon_size(source: &str) -> i32 {
@@ -38,6 +39,7 @@ pub(crate) struct Palette {
     pub(crate) surface: u32,
     pub(crate) border: u32,
     pub(crate) text: u32,
+    pub(crate) body: u32,
     pub(crate) muted: u32,
     pub(crate) tile: u32,
     pub(crate) action: u32,
@@ -47,14 +49,14 @@ pub(crate) struct Palette {
 pub(crate) fn palette(dark: bool, kind: NotificationKind, convert: impl Fn(u32) -> u32) -> Palette {
     let colors = if dark {
         [
-            0x111827, 0x2b3950, 0xedf3ff, 0xa5b4cd, 0x192f50, 0x60a5ff, 0x111827,
+            0x111827, 0x2b3950, 0xedf3ff, 0xcbd5e1, 0xa5b4cd, 0x192f50, 0x60a5ff, 0x111827,
         ]
     } else {
         [
-            0xffffff, 0xe1e8f2, 0x101b39, 0x5c6e8d, 0xecf4ff, 0x126ff0, 0xffffff,
+            0xffffff, 0xe1e8f2, 0x101b39, 0x37465e, 0x5c6e8d, 0xecf4ff, 0x126ff0, 0xffffff,
         ]
     };
-    let [surface, border, text, muted, tile, action, on_action] = colors.map(&convert);
+    let [surface, border, text, body, muted, tile, action, on_action] = colors.map(&convert);
     let status: u32 = match (dark, kind) {
         (false, NotificationKind::Complete) => 0x05965c,
         (false, NotificationKind::Confirm) => 0xf68723,
@@ -68,6 +70,7 @@ pub(crate) fn palette(dark: bool, kind: NotificationKind, convert: impl Fn(u32) 
         surface,
         border,
         text,
+        body,
         muted,
         tile,
         action,

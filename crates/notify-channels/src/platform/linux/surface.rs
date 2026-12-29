@@ -337,8 +337,8 @@ pub(super) fn draw(
         line: px(line),
         weight,
     };
-    let heading = font(15, 22, Weight::MEDIUM);
-    let body = font(14, 19, Weight::NORMAL);
+    let heading = font(16, 22, Weight::MEDIUM);
+    let body = font(14, 20, Weight::NORMAL);
     let small = font(12, 16, Weight::NORMAL);
     let button_font = font(12, 18, Weight::MEDIUM);
     let pad = px(appearance::PAD);
@@ -385,12 +385,12 @@ pub(super) fn draw(
         if value.is_empty() {
             continue;
         }
-        let top = bottom + px(10);
+        let top = bottom.max(px(appearance::HEADER_DIVIDER)) + px(10);
         let limit = (available - top - px(66)).min(px(104));
         let (left, font, color) = if task {
             (pad + px(32), small, colors.muted)
         } else {
-            (pad, body, colors.text)
+            (pad, body, colors.body)
         };
         if limit < font.line {
             break;
@@ -410,6 +410,13 @@ pub(super) fn draw(
             font,
             color,
             px(4),
+        );
+    }
+    if bottom > px(appearance::HEADER_DIVIDER) {
+        p.rounded(
+            Rect(pad, px(appearance::HEADER_DIVIDER), right - pad, stroke),
+            0,
+            colors.border,
         );
     }
     let divider = bottom + px(12);
