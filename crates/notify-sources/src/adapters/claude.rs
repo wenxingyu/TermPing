@@ -124,6 +124,30 @@ impl SourceAdapter for Claude {
     }
 }
 
+// Large tool results can push the prompt outside the normal tail. Expand
+// only when needed, with a hard limit even for very long-lived sessions.
+fn stop_records(path: &Path) -> Vec<Value> {
+    const MAX_TAIL: u64 = 16 * 1024 * 1024;
+    let mut limit = 256 * 1024;
+    loop {
+        let Ok(records) = jsonl_tail(path, limit) else {
+            return Vec::new();
+        };
+        if limit >= MAX_TAIL
+            || records.iter().rev().any(|record| {
+                record["type"] == "user"
+                    && record["isSidechain"] != true
+                    && !record["agent_id"].is_string()
+                    && !has_block(record, "tool_result")
+            })
+            || path.metadata().map_or(true, |meta| meta.len() <= limit)
+        {
+            return records;
+        }
+        limit *= 4;
+    }
+}
+
 // Stop can run before the JSONL writer flushes the last assistant blocks.
 // A reply in the hook is authoritative even if the file still ends in tool_use.
 fn stop_turn(
@@ -139,7 +163,7 @@ fn stop_turn(
         }
         let mut turn = Turn::default();
         let mut user_id = String::new();
-        for record in jsonl_tail(path, 256 * 1024).unwrap_or_default() {
+        for record in stop_records(path) {
             if record["isSidechain"] == true || record["agent_id"].is_string() {
                 continue;
             }

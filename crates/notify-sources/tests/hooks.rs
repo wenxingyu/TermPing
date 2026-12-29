@@ -1313,6 +1313,9 @@ fn claude_stop_prefers_hook_reply_over_unflushed_tool_state() {
         )
         .unwrap()
     };
+    // A hook can have a reply even before the first assistant message is on disk.
+    assert_eq!(stop(&records[..1], 57000).duration_ms, Some(56000));
+    assert_eq!(stop(&[], 57000).duration_ms, None);
     // The file still ends at the 10-second progress update when Stop fires.
     assert_eq!(stop(&records, 57000).duration_ms, Some(56000));
     records.push(
@@ -1329,4 +1332,31 @@ fn claude_stop_prefers_hook_reply_over_unflushed_tool_state() {
     // Once the reply is on disk, a delayed hook must not inflate the time.
     records.push(json!({"type":"assistant","timestamp":57000,"message":"final answer"}));
     assert_eq!(stop(&records, 62000).duration_ms, Some(56000));
+}
+
+#[test]
+fn claude_stop_recovers_start_before_large_tool_output() {
+    let root = tempfile::tempdir().unwrap();
+    let ctx = context(root.path(), Platform::current());
+    let transcript = root.path().join("long-turn.jsonl");
+    let records = [
+        json!({"type":"user","timestamp":1000,"message":"previous question"}),
+        json!({"type":"user","timestamp":10000,"message":"current question"}),
+        json!({"type":"assistant","timestamp":12000,"message":{"content":[{"type":"tool_use"}]}}),
+        json!({"type":"user","timestamp":42000,"message":{"content":[{"type":"tool_result","content":"x".repeat(350_000)}]}}),
+        json!({"type":"user","timestamp":43000,"isSidechain":true,"message":"child"}),
+        json!({"type":"assistant","timestamp":66000,"message":"done"}),
+    ];
+    fs::write(&transcript, records.map(|r| r.to_string()).join("\n")).unwrap();
+    let event = norm(
+        &ctx,
+        SourceId::Claude,
+        json!({"hook_event_name":"Stop","session_id":"s",
+        "transcript_path":transcript,"last_assistant_message":"done"}),
+        68000,
+        None,
+    )
+    .unwrap();
+    assert_eq!(event.duration_ms, Some(56000));
+    assert_eq!(event.user_text, "current question");
 }
