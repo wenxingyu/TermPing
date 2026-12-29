@@ -991,3 +991,58 @@ fn claude_permission_alerts_dedupe_replays_but_deliver_distinct_tool_calls() {
         );
     }
 }
+
+#[test]
+fn claude_stop_delivers_once_when_transcript_flushes_after_hook_start() {
+    let s = Sandbox::new();
+    let server = Server::bind();
+    s.set(json!({"version":2,"daemon":{"mode":"standalone"},
+        "sources":{"claude":{"enabled":true,"channels":{"webhook":true}}},
+        "channels":{"desktop":{"enabled":false},"sound":{"enabled":false},
+        "webhook":{"enabled":true,"urls":[server.url()]}}}));
+    let path = s.path().join("stop.jsonl");
+    let mut file = fs::File::create(&path).unwrap();
+    writeln!(
+        file,
+        "{}",
+        json!({"type":"user","entrypoint":"cli","message":{"content":"check"}})
+    )
+    .unwrap();
+    writeln!(
+        file,
+        "{}",
+        json!({"type":"assistant","message":{"content":[{"type":"thinking"}]}})
+    )
+    .unwrap();
+    let payload = serde_json::to_vec(
+        &json!({"hook_event_name":"Stop","session_id":"test","transcript_path":path}),
+    )
+    .unwrap();
+    let args = [
+        "notify",
+        "--source",
+        "claude",
+        "--from-hook",
+        "--force",
+        "--json",
+    ];
+    let child = s.spawn(&args, &payload);
+    std::thread::sleep(Duration::from_millis(150));
+    writeln!(
+        file,
+        "{}",
+        json!({"type":"assistant","message":{"content":"final reply"}})
+    )
+    .unwrap();
+    let (stream, _, body) = server.post();
+    respond(stream, "200 OK", "{}");
+    let result = child.wait_with_output().unwrap();
+    code(&result, 0);
+    assert_eq!(json_output(&result)["skipped"], false);
+    assert!(body.to_string().contains("final reply"), "{body}");
+    let replay = s.run(&args, &payload);
+    assert!(json_output(&replay)["reason"]
+        .as_str()
+        .unwrap()
+        .contains("duplicate"));
+}

@@ -1281,3 +1281,28 @@ fn codex_stop_uses_only_the_current_turn_prompt_for_desktop_titles() {
     assert_eq!(stop("new").user_text, "检查打包");
     assert_eq!(stop("unknown").user_text, "");
 }
+
+#[test]
+fn claude_stop_prefers_hook_reply_over_unflushed_tool_state() {
+    let root = tempfile::tempdir().unwrap();
+    let ctx = context(root.path(), Platform::current());
+    let transcript = root.path().join("stop.jsonl");
+    let records = [
+        json!({"type":"user","entrypoint":"cli","message":"question"}),
+        json!({"type":"assistant","message":{"content":[{"type":"tool_use"}]}}),
+    ];
+    fs::write(&transcript, records.map(|r| r.to_string()).join("\n")).unwrap();
+    let event = norm(
+        &ctx,
+        SourceId::Claude,
+        json!({
+            "hook_event_name":"Stop","session_id":"s","transcript_path":transcript,
+            "last_assistant_message":"final answer"
+        }),
+        2000,
+        None,
+    )
+    .unwrap();
+    assert_eq!(event.output, "final answer");
+    assert_eq!(event.user_text, "question");
+}

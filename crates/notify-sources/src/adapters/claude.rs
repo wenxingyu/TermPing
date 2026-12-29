@@ -75,8 +75,8 @@ impl SourceAdapter for Claude {
             .as_deref()
             .and_then(|p| jsonl_head(p, 64 * 1024).ok())
             .unwrap_or_default();
-        let sdk = origin(value).or_else(|| head.iter().find_map(origin)) == Some(true);
-        if call.claude_only_interactive && sdk {
+        let sdk = origin(value).or_else(|| head.iter().find_map(origin));
+        if call.claude_only_interactive && sdk == Some(true) {
             return Ok(None);
         }
         if notification {
@@ -84,33 +84,26 @@ impl SourceAdapter for Claude {
         }
 
         let mut output = text(&value["last_assistant_message"]);
-        let mut user = String::new();
-        let mut turn = Turn::default();
-        if let Some(records) = transcript
-            .as_deref()
-            .and_then(|p| jsonl_tail(p, 256 * 1024).ok())
-        {
-            for record in records {
-                turn.observe(&record, call.now.0);
-            }
-            if turn.waiting_on_tool
-                || (turn
-                    .user_at
-                    .is_some_and(|start| turn.assistant_at.is_none_or(|end| start > end))
-                    && output.is_empty())
-            {
+        let turn = if let Some(path) = transcript.as_deref() {
+            let Some(turn) = stop_turn(path, call.now.0, !output.is_empty(), std::thread::sleep)
+            else {
+                return Ok(None);
+            };
+            if call.claude_only_interactive && turn.sdk && sdk.is_none() {
                 return Ok(None);
             }
-            if output.is_empty() {
-                output = turn.assistant.clone();
-            }
-            user.clone_from(&turn.user);
+            turn
+        } else {
+            Turn::default()
+        };
+        if output.is_empty() {
+            output.clone_from(&turn.assistant);
         }
         if output.is_empty() {
             return Ok(None);
         }
         let mut event = hook_completion(ID, value, call.now.0, output);
-        event.user_text = user;
+        event.user_text.clone_from(&turn.user);
         event.duration_ms = turn.duration();
         let session = event.session_id.clone().unwrap_or_default();
         event.session_title = turn
@@ -129,6 +122,59 @@ impl SourceAdapter for Claude {
         }
         Ok(Some(event))
     }
+}
+
+// Stop can run before the JSONL writer flushes the last assistant blocks.
+// A reply in the hook is authoritative even if the file still ends in tool_use.
+fn stop_turn(
+    path: &Path,
+    now: u64,
+    has_reply: bool,
+    mut wait: impl FnMut(std::time::Duration),
+) -> Option<Turn> {
+    let mut first_user = None;
+    for delay in [0, 20, 50, 100, 200, 300] {
+        if delay != 0 {
+            wait(std::time::Duration::from_millis(delay));
+        }
+        let mut turn = Turn::default();
+        let mut user_id = String::new();
+        for record in jsonl_tail(path, 256 * 1024).unwrap_or_default() {
+            if record["isSidechain"] == true || record["agent_id"].is_string() {
+                continue;
+            }
+            turn.observe(&record, now);
+            match record["type"].as_str() {
+                Some("user") if !has_block(&record, "tool_result") => {
+                    user_id = text(&record["uuid"]);
+                }
+                Some("assistant") if !has_reply && text(&record["message"]).is_empty() => {
+                    // An earlier progress message is not the final answer.
+                    turn.assistant.clear();
+                    turn.assistant_at = None;
+                }
+                _ => {}
+            }
+        }
+        if has_reply {
+            return Some(turn);
+        }
+        if let Some(start) = turn.user_at {
+            let key = (user_id, start, turn.user.clone());
+            if first_user.get_or_insert_with(|| key.clone()) != &key {
+                return None;
+            }
+        }
+        if !turn.waiting_on_tool
+            && !turn.assistant.is_empty()
+            && turn
+                .user_at
+                .is_none_or(|start| turn.assistant_at.is_some_and(|end| end >= start))
+        {
+            return Some(turn);
+        }
+    }
+    None
 }
 
 fn edit(adapter: &Claude, ctx: &InstallContext, install: bool) -> Result<HookStatus> {
@@ -472,5 +518,75 @@ impl Turn {
             event.task = Some("Claude 完成".into());
         }
         Some(event)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn stop_waits_for_a_complete_reply_and_ignores_progress() {
+        for block in ["thinking", "tool_use"] {
+            let mut file = tempfile::NamedTempFile::new().unwrap();
+            let path = file.path().to_owned();
+            writeln!(
+                file,
+                "{}",
+                json!({"type":"user","uuid":"one","message":"question"})
+            )
+            .unwrap();
+            writeln!(file, "{}", json!({"type":"assistant","message":"working"})).unwrap();
+            writeln!(
+                file,
+                "{}",
+                json!({"type":"assistant","message":{"content":[{"type":block}]}})
+            )
+            .unwrap();
+            let mut attempts = 0;
+            let turn = stop_turn(&path, 1000, false, |_| {
+                attempts += 1;
+                match attempts {
+                    1 => write!(file, "{{\"type\":\"assistant\",").unwrap(),
+                    2 => writeln!(file, "\"message\":\"done\"}}").unwrap(),
+                    _ => panic!("retry after final text"),
+                }
+            })
+            .unwrap();
+            assert_eq!(turn.assistant, "done");
+            assert_eq!(turn.user, "question");
+            assert_eq!(attempts, 2);
+        }
+    }
+
+    #[test]
+    fn stop_does_not_use_the_next_turn_or_notify_on_timeout() {
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        let path = file.path().to_owned();
+        writeln!(
+            file,
+            "{}",
+            json!({"type":"user","uuid":"one","message":"question"})
+        )
+        .unwrap();
+        let mut waited = std::time::Duration::ZERO;
+        assert!(stop_turn(&path, 1000, false, |delay| waited += delay).is_none());
+        assert!(waited.as_millis() <= 700);
+        assert!(stop_turn(&path, 1000, false, |_| {
+            writeln!(
+                file,
+                "{}",
+                json!({"type":"user","uuid":"two","message":"question"})
+            )
+            .unwrap();
+            writeln!(
+                file,
+                "{}",
+                json!({"type":"assistant","message":"other answer"})
+            )
+            .unwrap();
+        })
+        .is_none());
     }
 }
