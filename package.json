@@ -1,6 +1,6 @@
 {
   "name": "termping",
-  "version": "3.1.7",
+  "version": "3.1.8",
   "description": "TermPing：终端任务提醒助手（Claude/Codex/Gemini），支持耗时阈值与多通道推送。",
   "scripts": {
     "dev": "node tools/desktop-build.mjs dev",
@@ -29,9 +29,9 @@
     "react-i18next": "^15.4.1"
   },
   "devDependencies": {
-    "@tauri-apps/api": "^2.3.0",
-    "@tauri-apps/cli": "^2.3.0",
-    "@tauri-apps/plugin-dialog": "^2.2.0",
+    "@tauri-apps/api": "2.13.0",
+    "@tauri-apps/cli": "2.13.1",
+    "@tauri-apps/plugin-dialog": "2.9.0",
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "^4.3.4",

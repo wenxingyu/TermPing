@@ -1,6 +1,6 @@
 [package]
 name = "termping-desktop"
-version = "3.1.7"
+version = "3.1.8"
 description = "TermPing — Terminal Task Notifications"
 edition = "2021"
 rust-version = "1.89"
@@ -15,6 +15,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-updater = "2.14.1"
 tauri-plugin-dialog = "2"
 tauri-plugin-autostart = "2"
 tauri-plugin-single-instance = "2.4.0"
@@ -30,6 +31,7 @@ notify-sources = { path = "../crates/notify-sources" }
 notify-state = { path = "../crates/notify-state" }
 notify-types = { path = "../crates/notify-types" }
 [dev-dependencies]
+tauri = { version = "2", features = ["test"] }
 tempfile = "3"
 
 [target.'cfg(target_os = "macos")'.dependencies]

@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { openProjectLink } from '@/lib/desktop';
 import { PROJECT_URL, RELEASES_URL } from '@/lib/update-check.mts';
-import type { UpdateViewState } from '@/hooks/useUpdateCheck';
+import type { UpdatePhase, UpdateViewState } from '@/hooks/useUpdateCheck';
 import Panel from './ui/Panel';
 import SourceLogo from './ui/SourceLogo';
 import { SOURCES } from '@/lib/types';
@@ -10,6 +10,8 @@ import GitHubLogo from './ui/GitHubLogo';
 interface Props {
   currentVersion: string;
   updateState: UpdateViewState;
+  phase: UpdatePhase;
+  installUpdate: () => Promise<void>;
   runUpdateCheck: () => Promise<void>;
 }
 
@@ -18,11 +20,11 @@ function displayVersion(value: string) {
   return `v${normalized}`;
 }
 
-export default function AboutProjectPanel({ currentVersion, updateState, runUpdateCheck }: Props) {
+export default function AboutProjectPanel({ currentVersion, updateState, runUpdateCheck, phase, installUpdate }: Props) {
   const { t } = useTranslation();
   const isChecking = updateState.status === 'checking';
   const latestVersion = 'latestVersion' in updateState ? updateState.latestVersion : '';
-  const statusText =
+  const statusText = phase !== 'idle' ? t('aboutProject.update.' + phase) :
     updateState.status === 'checking'
       ? t('aboutProject.update.checking')
       : updateState.status === 'update-available'
@@ -32,7 +34,7 @@ export default function AboutProjectPanel({ currentVersion, updateState, runUpda
           : updateState.status === 'ahead'
             ? t('aboutProject.update.ahead')
             : t('aboutProject.update.error');
-  const statusClass =
+  const statusClass = phase.endsWith('Failed') ? 'text-rose-500' : phase !== 'idle' ? 'text-[var(--accent)]' :
     updateState.status === 'update-available'
       ? 'text-[rgba(178,188,255,0.96)]'
       : updateState.status === 'up-to-date'
@@ -109,10 +111,15 @@ export default function AboutProjectPanel({ currentVersion, updateState, runUpda
             </div>
 
             <div className="mt-4 flex flex-wrap gap-2">
+              {phase === 'ready' && (
+                <button type="button" className="btn primary" onClick={() => void installUpdate()}>
+                  {t('aboutProject.update.install')}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => void runUpdateCheck()}
-                disabled={isChecking}
+                disabled={isChecking || phase === 'installing'}
                 className="inline-flex min-h-10 items-center justify-center rounded-lg border border-white/[0.12] bg-white/[0.05] px-4 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-white/[0.24] hover:bg-white/[0.09] disabled:cursor-not-allowed disabled:opacity-55"
               >
                 {isChecking

@@ -258,6 +258,12 @@ def main():
         installer = output / f"{start}{suffix}"
         shutil.copy2(candidates[0], installer)
         installers.append(installer)
+    if platform == "macos-arm64":
+        app = gui_path / "bundle" / "macos" / f"{product}.app"
+        archive_path = output / f"{start}.app.tar.gz"
+        with tarfile.open(archive_path, "w:gz") as archive:
+            archive.add(app, arcname=app.name)
+        installers.append(archive_path)
     notice_path = output / "third-party-notices.zip"
     all_packages = cli | gui | npm
     missing = notices(notice_path, all_packages, linux=platform.startswith("linux-"))

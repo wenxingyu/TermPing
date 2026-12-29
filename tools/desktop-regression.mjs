@@ -135,6 +135,13 @@ function fixture({ initial, scenario }) {
     }
     if (command === 'plugin:event|unlisten') return events.get(args.event)?.delete(args.eventId);
     if (command.startsWith('plugin:window|')) return null;
+    if (command === 'desktop_prepare_update') {
+      if (!scenario.update) return null;
+      emit('desktop-update-downloading', '9.8.7');
+      if (scenario.update === 'invalid') throw new Error('Invalid signature');
+      return '9.8.7';
+    }
+    if (command === 'desktop_install_update') return null;
     if (command === 'get_startup_status') return startup;
     if (command === 'set_autostart_enabled') { startup.autostartEnabled = args.enabled; return args.enabled; }
     if (command.startsWith('plugin:dialog|')) return command.endsWith('|ask');
@@ -243,7 +250,7 @@ async function browserState(browser, url, scenario) {
     ['ZekerTop/ai-cli-complete-notify', baselineVersion],
     ['wenxingyu/TermPing', projectVersion],
   ]) {
-    const tag = `v${version}`;
+    const tag = scenario.update ? "v9.8.7" : `v${version}`;
     await context.route(`https://api.github.com/repos/${repository}/releases/latest`, (route) => route.fulfill({
       json: { tag_name: tag, html_url: `https://github.com/${repository}/releases/tag/${tag}` },
     }));
@@ -344,6 +351,35 @@ async function checkHighDpi(browser, url) {
             el.getBoundingClientRect().bottom <= innerHeight), key + ' dialog does not fit');
           await page.keyboard.press('Escape');
         }
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  }
+}
+
+async function checkAutomaticUpdate(browser, url) {
+  for (const update of ['valid', 'invalid']) {
+    const { context, page, errors } = await browserState(browser, url,
+      { width: 1280, height: 860, lang: 'en', theme: 'light', update });
+    try {
+      page.setDefaultTimeout(6000);
+      await page.locator('#quick-start-title').waitFor();
+      await navigate(page, 'about-project');
+      const install = page.getByRole('button', { name: 'Install and restart' });
+      const installs = () => page.evaluate(() => window.__desktopFixture.calls
+        .filter(call => call.command === 'desktop_install_update').map(call => call.args.version));
+      if (update === 'invalid') {
+        await page.getByText(/signature verification failed/).waitFor();
+        assert.equal(await install.count(), 0);
+        assert.deepEqual(await installs(), []);
+      } else {
+        await install.waitFor();
+        assert.deepEqual(await installs(), []);
+        await install.click();
+        await page.getByText(/Installing the update/).waitFor();
+        assert.deepEqual(await installs(), ['9.8.7']);
       }
       assert.deepEqual(errors, []);
     } finally {
@@ -561,6 +597,7 @@ try {
   const states = await stateScreens(browser, hosted[0].url, hosted[1].url);
   await checkHighDpi(browser, hosted[1].url);
   await checkLinuxDialogs(browser, hosted[1].url);
+  await checkAutomaticUpdate(browser, hosted[1].url);
   const actions = await behavior(browser, hosted[1].url);
   const report = { upstream, browser: browser.version(), comparisons, states, actions };
   await writeFile(path.join(output, 'results.json'), JSON.stringify(report, null, 2));

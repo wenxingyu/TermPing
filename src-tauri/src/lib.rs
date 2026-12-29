@@ -9,6 +9,7 @@ use std::{
 #[cfg(target_os = "linux")]
 mod linux_tray;
 mod service;
+mod updates;
 use notify_config::{EnvStatus, Snapshot};
 use notify_sources::SourceId;
 use serde_json::Value;
@@ -446,6 +447,8 @@ pub fn run() {
                 .args(["--silent-start"])
                 .build(),
         )
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::Pending::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![
@@ -455,6 +458,8 @@ pub fn run() {
             set_dock_hidden,
             desktop_reveal,
             desktop_quit,
+            updates::desktop_prepare_update,
+            updates::desktop_install_update,
             desktop_notifications_ready,
             desktop_config_read,
             desktop_config_patch,

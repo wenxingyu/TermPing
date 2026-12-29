@@ -1,0 +1,20 @@
+{
+  "public": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDQ2RTQ5MzgxMTEwMzEzQzAKUldUQUV3TVJnWlBrUnJkWVFxMFZXMWF6SjFHUmdPdnFQZGgrT01jQ05ZaEhNTTVWd1FMdEh4Y0kK",
+  "manifest": {
+    "version": "9.8.7",
+    "platforms": {
+      "windows-x86_64": {
+        "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQUV3TVJnWlBrUnU2SGxsSTNwYUVpZjdFdEpOMHByQzlZa1dWNkQzZkZ2RWhFeDJaMTZGY29SRDQwUkdTUXVHMXd6cCtucTFiT05WQTZGU09SK2lQUmFMaG1MRUNlK1FNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTMxOTcyCWZpbGU6dGVybXBpbmctOS44Ljctd2luZG93cy14NjQtc2V0dXAuZXhlCXZlcnNpb246OS44LjcKQTVzRFphSWYwaHlHK200MzBBdURQcTBpWmc1b2FpOWVwSFJ5bjBBbnVhYWhiWEl6b09aSk9zK01NenpCR0RpWGRhekpHTzZDMTlqM2xBVHA5SVMrQ0E9PQo=",
+        "url": "https://github.com/wenxingyu/TermPing/releases/download/v9.8.7/termping-9.8.7-windows-x64-setup.exe"
+      },
+      "linux-x86_64": {
+        "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQUV3TVJnWlBrUnVlaE11QnNWUHJuN01McUpoek92TVJXdEh5VVpHZlc3NmRLR1hBQzhDWjBsbGI0NFJrMXU1MDVveC9sY3haeG1RNkx5YVFKZ3U5RFZSZ1BUWWdPSWdFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTMxOTcyCWZpbGU6dGVybXBpbmctOS44LjctbGludXgteDY0LkFwcEltYWdlCXZlcnNpb246OS44LjcKMG56U1BBeVNvaXpFdkFtWjJuZXQ3TW5vUjhhWUVQSE1KdGJyOUpUcHplU0x0eEowdjdEWW1JOFBabkQzZmxub3NuUnc1Tkc5R2g1S1o2d1RMdFhxQ2c9PQo=",
+        "url": "https://github.com/wenxingyu/TermPing/releases/download/v9.8.7/termping-9.8.7-linux-x64.AppImage"
+      },
+      "darwin-aarch64": {
+        "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQUV3TVJnWlBrUnZjSXVTSHNMR01Uenp4TERrUDdZeVU0QUU0Y3ltTzJ2bE1yc3dnVnYxa1dYdi82czkzZ1RhVkxOOGMwNGU1U1pZZEhVTlBsY3ZZbVNUNUo1OElYNndnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTMxOTczCWZpbGU6dGVybXBpbmctOS44LjctbWFjb3MtYXJtNjQuYXBwLnRhci5negl2ZXJzaW9uOjkuOC43CmRYL0p3N2ZQcDc0clVpbmRmeTJIclNmbVJGZ2FBL21VRjlTa1F2RDJucGF4T2FyQS95cTBjN0s1d2Jrem1PR1c0R2w1YldtQVRyK05BYW1rcUw1S0NRPT0K",
+        "url": "https://github.com/wenxingyu/TermPing/releases/download/v9.8.7/termping-9.8.7-macos-arm64.app.tar.gz"
+      }
+    }
+  }
+}

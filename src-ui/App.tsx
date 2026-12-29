@@ -32,8 +32,8 @@ const QUICK_START_DISMISSED_KEY = 'termping-quick-start-dismissed';
 
 export default function App() {
   const { i18n } = useTranslation();
-  const release = useUpdateCheck(VERSION);
   const { config, load, save, update, loading, error, saveError, setConfig, flush } = useConfig();
+  const release = useUpdateCheck(VERSION, flush);
   const watch = useWatch();
   const changeTheme = useCallback((desktopTheme: ThemeMode) => {
     update(c => ({ ...c, ui: { ...c.ui, desktopTheme } }));
@@ -468,7 +468,7 @@ export default function App() {
               />
             )}
             {activePanel === 'about-project' && (
-              <AboutProjectPanel currentVersion={VERSION} updateState={release.updateState} runUpdateCheck={release.runUpdateCheck} />
+              <AboutProjectPanel currentVersion={VERSION} {...release} />
             )}
           </PageContext.Provider>
         </div>
