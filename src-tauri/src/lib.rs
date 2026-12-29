@@ -6,6 +6,8 @@ use std::{
     },
     time::Duration,
 };
+#[cfg(target_os = "linux")]
+mod linux_tray;
 mod service;
 use notify_config::{EnvStatus, Snapshot};
 use notify_sources::SourceId;
@@ -92,11 +94,56 @@ fn restore_main_window(app: &tauri::AppHandle) {
     }
 }
 
-fn hide_main_window_to_tray(app: &tauri::AppHandle) -> Result<()> {
+fn build_standard_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let tray_menu = tauri::menu::MenuBuilder::new(app)
+        .text("show", "Show")
+        .separator()
+        .text("quit", "Quit")
+        .build()?;
+
+    let tray = tauri::tray::TrayIconBuilder::with_id("main")
+        .icon(TRAY_ICON.clone())
+        .menu(&tray_menu)
+        .tooltip("TermPing")
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "show" => {
+                restore_main_window(app);
+            }
+            "quit" => {
+                app.exit(0);
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let tauri::tray::TrayIconEvent::Click {
+                button: tauri::tray::MouseButton::Left,
+                ..
+            } = event
+            {
+                let app = tray.app_handle();
+                restore_main_window(app);
+            }
+        })
+        .build(app)?;
+
+    let _ = tray.set_visible(true);
+    Ok(())
+}
+
+fn ensure_tray(app: &tauri::AppHandle) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    if linux_tray::available(app) {
+        return Ok(());
+    }
     let tray = app
         .tray_by_id("main")
         .ok_or_else(|| DesktopError::new("TRAY_UNAVAILABLE", "System tray is unavailable", true))?;
-    tray.set_visible(true).map_err(window_error)?;
+    tray.set_visible(true).map_err(window_error)
+}
+
+fn hide_main_window_to_tray(app: &tauri::AppHandle) -> Result<()> {
+    ensure_tray(app)?;
     if let Some(win) = app.get_webview_window("main") {
         win.hide().map_err(window_error)?;
     }
@@ -444,40 +491,10 @@ pub fn run() {
 
             app.manage(launch_state);
 
-            // Build system tray
-            let tray_menu = tauri::menu::MenuBuilder::new(app)
-                .text("show", "Show")
-                .separator()
-                .text("quit", "Quit")
-                .build()?;
-
-            let tray = tauri::tray::TrayIconBuilder::with_id("main")
-                .icon(TRAY_ICON.clone())
-                .menu(&tray_menu)
-                .tooltip("TermPing")
-                .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| match event.id().as_ref() {
-                    "show" => {
-                        restore_main_window(app);
-                    }
-                    "quit" => {
-                        app.exit(0);
-                    }
-                    _ => {}
-                })
-                .on_tray_icon_event(|tray, event| {
-                    if let tauri::tray::TrayIconEvent::Click {
-                        button: tauri::tray::MouseButton::Left,
-                        ..
-                    } = event
-                    {
-                        let app = tray.app_handle();
-                        restore_main_window(app);
-                    }
-                })
-                .build(app)?;
-
-            let _ = tray.set_visible(true);
+            #[cfg(target_os = "linux")]
+            linux_tray::install(app.handle().clone());
+            #[cfg(not(target_os = "linux"))]
+            build_standard_tray(app.handle())?;
 
             let handle = app.handle().clone();
             std::thread::Builder::new()

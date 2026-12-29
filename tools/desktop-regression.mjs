@@ -233,6 +233,11 @@ function contactSheet({ original, current, difference }) {
 async function browserState(browser, url, scenario) {
   const context = await browser.newContext({ viewport: { width: scenario.width, height: scenario.height },
     deviceScaleFactor: scenario.dpr ?? 1, locale: scenario.lang, colorScheme: scenario.theme === 'system' ? 'dark' : scenario.theme });
+  if (scenario.linux) await context.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15' });
+    HTMLDialogElement.prototype.showModal = () => { throw new Error('Native modal used on Linux'); };
+    HTMLDialogElement.prototype.close = () => { throw new Error('Native close used on Linux'); };
+  });
   await context.addInitScript(fixture, { initial: defaults, scenario });
   for (const [repository, version] of [
     ['ZekerTop/ai-cli-complete-notify', baselineVersion],
@@ -344,6 +349,53 @@ async function checkHighDpi(browser, url) {
     } finally {
       await context.close();
     }
+  }
+}
+
+async function checkLinuxDialogs(browser, url) {
+  const { context, page, errors } = await browserState(browser, url,
+    { width: 1280, height: 860, lang: 'en', theme: 'light', linux: true });
+  try {
+    page.setDefaultTimeout(6000);
+    await page.locator('#quick-start-title').waitFor();
+    await navigate(page, 'notifications');
+    const trigger = page.locator('.channel-grid .surface-card').filter({ hasText: 'Gotify' }).locator('.link');
+    const modal = page.getByRole('dialog', { name: 'Gotify' });
+    for (const action of ['close', 'cancel', 'escape', 'save', 'close']) {
+      await trigger.focus();
+      await trigger.click();
+      await modal.waitFor();
+      assert(await page.locator('#root').evaluate(el => el.inert));
+      await page.keyboard.press('Shift+Tab');
+      assert(await modal.locator('.primary').evaluate(el => document.activeElement === el));
+      await page.keyboard.press('Tab');
+      assert(await modal.locator('.dialog-close').evaluate(el => document.activeElement === el));
+      const field = modal.locator('input[name=url]');
+      if (action === 'save') {
+        await field.fill('https://gotify.example.invalid');
+        await modal.locator('.primary').click();
+      } else {
+        await field.fill('unsaved');
+        if (action === 'close') await modal.locator('.dialog-close').click();
+        if (action === 'cancel') await modal.getByText('Cancel', { exact: true }).click();
+        if (action === 'escape') await page.keyboard.press('Escape');
+      }
+      await modal.waitFor({ state: 'detached' });
+      assert(!await page.locator('#root').evaluate(el => el.inert));
+      assert.notEqual(await page.evaluate(() => window.__desktopFixture.snapshot().config.channels.gotify.url), 'unsaved');
+    }
+    assert.equal(await page.evaluate(() => window.__desktopFixture.snapshot().config.channels.gotify.url),
+      'https://gotify.example.invalid');
+    await trigger.click();
+    await modal.waitFor();
+    await page.evaluate(() => window.__desktopFixture.emit('app-close-requested', null));
+    await modal.waitFor({ state: 'detached' });
+    await page.getByRole('dialog').getByText('Cancel', { exact: true }).click();
+    await navigate(page, 'about-project');
+    await page.getByText('Windows / macOS / Linux', { exact: true }).waitFor();
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
   }
 }
 
@@ -508,6 +560,7 @@ try {
   await writeFile(path.join(output, 'results.json'), JSON.stringify({ upstream, browser: browser.version(), comparisons }, null, 2));
   const states = await stateScreens(browser, hosted[0].url, hosted[1].url);
   await checkHighDpi(browser, hosted[1].url);
+  await checkLinuxDialogs(browser, hosted[1].url);
   const actions = await behavior(browser, hosted[1].url);
   const report = { upstream, browser: browser.version(), comparisons, states, actions };
   await writeFile(path.join(output, 'results.json'), JSON.stringify(report, null, 2));
