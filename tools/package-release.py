@@ -174,7 +174,7 @@ def sbom(output, kind, version, target, inventory, edges, roots, files):
     return refs
 
 
-def notices(path, inventory):
+def notices(path, inventory, *, linux):
     missing = []
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as archive:
         written = set()
@@ -209,6 +209,9 @@ def notices(path, inventory):
                     written.add(target)
         for name in ["LICENSE", "deepseek-LICENSE", "README.md"]:
             archive.write(ROOT / "src-ui/assets/sources" / name, f"assets/sources/{name}")
+        if linux:
+            for name in ["OFL.txt", "README.md"]:
+                archive.write(ROOT / "crates/notify-channels/fonts" / name, f"assets/fonts/{name}")
         archive.writestr("missing-license-texts.json", json.dumps(missing, indent=2))
     return missing
 
@@ -257,7 +260,7 @@ def main():
         installers.append(installer)
     notice_path = output / "third-party-notices.zip"
     all_packages = cli | gui | npm
-    missing = notices(notice_path, all_packages)
+    missing = notices(notice_path, all_packages, linux=platform.startswith("linux-"))
     documents = [ROOT / "LICENSE", ROOT / "README.md", ROOT / "README_zh.md", notice_path]
     archive_paths = []
     if windows:

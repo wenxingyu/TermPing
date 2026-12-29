@@ -32,6 +32,8 @@ termping hooks install --target codex
 
 Linux 在 X11 或 XWayland 下使用内置 Rust 卡片，沿用 Windows 的来源图标、状态色和布局。卡片默认保持显示，可在高级设置中按事件调整停留时间。开启「点击通知切回工作界面」后，如果找到来源窗口或标题包含项目目录名的唯一匹配窗口，底部的「知道了」会变为「返回工作区」。点击右上角的 × 可直接关闭卡片。原生 Wayland 窗口可能无法被激活。
 
+Linux 卡片内置精简版思源黑体 [TermPing Sans](crates/notify-channels/fonts/README.md)，覆盖常用简体中文、英文、数字和标点。生僻字和其他未收录的字符由系统字体补充。
+
 显示卡片无需安装外部工具。Debian / Ubuntu 可按需安装 `pulseaudio-utils` 播放音频，安装 `libnotify-bin` 启用备用系统通知。无法显示卡片时回退到带状态图标的 `notify-send` 系统通知，按钮和停留时间受桌面环境限制。
 
 ## 构建与验证

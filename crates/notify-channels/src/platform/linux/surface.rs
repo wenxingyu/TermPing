@@ -1,6 +1,8 @@
 use super::{appearance, Notice, ResultBox};
-use cosmic_text::{Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, SwashCache, Weight};
-use std::io::Cursor;
+use cosmic_text::{
+    fontdb, Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, SwashCache, Weight,
+};
+use std::{io::Cursor, sync::Arc};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Action {
@@ -96,9 +98,19 @@ struct Font {
     weight: Weight,
 }
 
+const CARD_FAMILY: Family<'static> = Family::Name("TermPing Sans");
+
+fn bundled_fonts() -> [fontdb::Source; 2] {
+    // Share the embedded bytes without copying either font into a Vec.
+    let fonts: [&'static [u8]; 2] = [
+        include_bytes!("../../../fonts/TermPingSans-Regular.otf"),
+        include_bytes!("../../../fonts/TermPingSans-Medium.otf"),
+    ];
+    fonts.map(|data| fontdb::Source::Binary(Arc::new(data)))
+}
+
 struct Painter {
     fonts: FontSystem,
-    family: Family<'static>,
     cache: SwashCache,
     width: i32,
     pixels: Vec<u8>,
@@ -201,7 +213,7 @@ impl Painter {
         b.set_text(
             &mut self.fonts,
             value,
-            &Attrs::new().family(self.family).weight(font.weight),
+            &Attrs::new().family(CARD_FAMILY).weight(font.weight),
             Shaping::Advanced,
         );
         b
@@ -309,27 +321,9 @@ pub(super) fn draw(
     }
     let card = &notice.card;
     let colors = appearance::palette(notice.dark, notice.kind, |c| c);
-    let fonts = FontSystem::new();
-    if fonts.db().faces().next().is_none() {
-        return Err("no fonts available".into());
-    }
-    let preferred = if card.english {
-        "Segoe UI"
-    } else {
-        "Microsoft YaHei UI"
-    };
-    let family = if fonts
-        .db()
-        .faces()
-        .any(|f| f.families.iter().any(|(name, _)| name == preferred))
-    {
-        Family::Name(preferred)
-    } else {
-        Family::SansSerif
-    };
     let mut p = Painter {
-        fonts,
-        family,
+        // System fonts remain available for characters outside the subset.
+        fonts: FontSystem::new_with_fonts(bundled_fonts()),
         cache: SwashCache::new(),
         width,
         // Leave solid border color under every edge. Blending the outside
@@ -343,10 +337,10 @@ pub(super) fn draw(
         line: px(line),
         weight,
     };
-    let heading = font(15, 22, Weight::SEMIBOLD);
+    let heading = font(15, 22, Weight::MEDIUM);
     let body = font(14, 19, Weight::NORMAL);
     let small = font(12, 16, Weight::NORMAL);
-    let button_font = font(12, 18, Weight::SEMIBOLD);
+    let button_font = font(12, 18, Weight::MEDIUM);
     let pad = px(appearance::PAD);
     let right = width - pad;
     let close = Rect(right - px(28), px(10), px(28), px(28));
@@ -470,6 +464,33 @@ pub(super) fn draw(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bundled_faces_render_mixed_text_without_system_fonts() {
+        let mut db = fontdb::Database::new();
+        for source in bundled_fonts() {
+            db.load_font_source(source);
+        }
+        assert_eq!(db.len(), 2);
+        let mut fonts = FontSystem::new_with_locale_and_db("zh-CN".into(), db);
+        for weight in [Weight::NORMAL, Weight::MEDIUM] {
+            let mut buffer = Buffer::new(&mut fonts, Metrics::new(14., 19.));
+            buffer.set_text(
+                &mut fonts,
+                "检查工作区 · Claude 3.1.2，耗时 1m 20s… ×",
+                &Attrs::new().family(CARD_FAMILY).weight(weight),
+                Shaping::Advanced,
+            );
+            let run = buffer.layout_runs().next().unwrap();
+            assert!(!run.glyphs.is_empty());
+            for glyph in run.glyphs {
+                assert_ne!(glyph.glyph_id, 0);
+                let face = fonts.db().face(glyph.font_id).unwrap();
+                assert_eq!(Family::Name(&face.families[0].0), CARD_FAMILY);
+                assert_eq!(face.weight, weight);
+            }
+        }
+    }
 
     #[test]
     fn corners_are_symmetric_and_premultiplied() {

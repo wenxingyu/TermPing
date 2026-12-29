@@ -32,6 +32,8 @@ Preview Glass (default) or Droplet in the sound channel settings. Set `channels.
 
 On X11 or XWayland, TermPing uses a built-in Rust window to display a card with the same source icons, status colors and layout as Windows. Cards stay open by default. Adjust the timeout for each event in Advanced settings. With workspace focus enabled, the button changes from Dismiss to Return to workspace when TermPing finds the originating window or a unique window matching the project folder. Click × to dismiss without switching. Native Wayland windows may be inaccessible.
 
+Linux cards embed [TermPing Sans](crates/notify-channels/fonts/README.md), a subset of Source Han Sans for common Simplified Chinese characters, English, numbers and punctuation. Characters outside the subset use installed system fonts.
+
 Cards require no external utilities. On Debian or Ubuntu, optional packages include `pulseaudio-utils` for audio and `libnotify-bin` for fallback notifications. If the card cannot open, TermPing falls back to `notify-send` with a status icon. The desktop environment controls system notification behavior.
 
 ## Build and verify
