@@ -5,7 +5,7 @@ use std::{
 };
 
 #[derive(Default)]
-pub(super) struct LogCursor {
+pub(crate) struct LogCursor {
     path: Option<PathBuf>,
     offset: u64,
 }

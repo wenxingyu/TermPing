@@ -23,7 +23,7 @@ pub type Result<T> = std::result::Result<T, DesktopError>;
 mod log;
 mod open;
 
-use log::LogCursor;
+pub(super) use log::LogCursor;
 use open::{allowed_url, open_file, open_link};
 
 #[derive(Debug, Serialize)]
@@ -108,6 +108,8 @@ pub struct WatchOptions {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WatchUpdate {
+    pub revision: u64,
+    pub enabled: bool,
     pub running: bool,
     pub daemon_reachable: bool,
     pub lines: Vec<String>,
@@ -160,10 +162,10 @@ struct DesktopState {
 
 #[derive(Default)]
 struct WatchSession {
+    revision: u64,
     desired: Option<WatchOptions>,
     running: bool,
     next_attempt: Option<Instant>,
-    cursor: LogCursor,
     last_error: Option<&'static str>,
 }
 
@@ -193,6 +195,16 @@ impl DesktopService {
             paths.recommended_env = paths.data_dir.join(".env");
         }
         Ok(Self::new(paths, Environment::from_process()))
+    }
+
+    pub(crate) fn update_proxy(&self) -> Option<String> {
+        let paths = &self.0.paths;
+        self.0
+            .base_env
+            .clone()
+            .load(&paths.candidates, paths.explicit_env.as_deref())
+            .nonempty("TERMPING_UPDATE_PROXY")
+            .map(str::to_owned)
     }
 
     fn profile(&self) -> Profile {
@@ -461,12 +473,15 @@ impl DesktopService {
 
     pub fn watch_stop(&self) -> WatchUpdate {
         let mut watch = self.0.watch.lock().expect("desktop watch");
+        watch.revision += 1;
         watch.desired = None;
         watch.running = false;
         watch.last_error = None;
         watch.next_attempt = None;
         let reachable = self.unregister_watch();
         WatchUpdate {
+            revision: watch.revision,
+            enabled: watch.desired.is_some(),
             running: false,
             daemon_reachable: reachable,
             lines: vec!["[watch] stopped".into()],
@@ -518,6 +533,10 @@ impl DesktopService {
         }
     }
 
+    pub fn watch_logs(&self, cursor: &mut LogCursor) -> Vec<String> {
+        cursor.read(self.0.paths.latest_log())
+    }
+
     pub fn watch_tick(&self) -> WatchUpdate {
         let mut watch = self.0.watch.lock().expect("desktop watch");
         self.watch_tick_locked(&mut watch)
@@ -530,6 +549,7 @@ impl DesktopService {
                 .next_attempt
                 .is_none_or(|deadline| Instant::now() >= deadline)
             {
+                watch.revision += 1;
                 watch.next_attempt = Some(Instant::now() + Duration::from_secs(3));
                 match self.register_watch(options) {
                     Ok(()) => {
@@ -548,11 +568,10 @@ impl DesktopService {
                     }
                 }
             }
-            if watch.running {
-                lines.extend(watch.cursor.read(self.0.paths.latest_log()));
-            }
         }
         WatchUpdate {
+            revision: watch.revision,
+            enabled: watch.desired.is_some(),
             running: watch.running,
             daemon_reachable: watch.last_error.is_none(),
             lines,
@@ -767,6 +786,21 @@ mod tests {
     }
 
     #[test]
+    fn updater_rereads_its_own_proxy_from_the_active_env_file() {
+        let sandbox = Sandbox::new(runtime());
+        let file = sandbox.0.path().join(".env");
+        std::fs::write(&file, "TELEGRAM_PROXY=http://example.invalid").unwrap();
+        assert_eq!(sandbox.1.update_proxy(), None);
+        std::fs::write(&file, "TERMPING_UPDATE_PROXY=http://127.0.0.1:7890").unwrap();
+        assert_eq!(
+            sandbox.1.update_proxy().as_deref(),
+            Some("http://127.0.0.1:7890")
+        );
+        std::fs::write(&file, "TERMPING_UPDATE_PROXY=").unwrap();
+        assert_eq!(sandbox.1.update_proxy(), None);
+    }
+
+    #[test]
     fn termping_desktop_bundles_the_cli_under_a_distinct_name() {
         let config: serde_json::Value =
             serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
@@ -954,7 +988,14 @@ mod tests {
         .unwrap();
         let status = || successful(profile.request("WatchStatus", Value::Null).unwrap()).unwrap();
         assert_eq!(status()["registrations"], 2);
-        assert!(!service.watch_stop().running);
+        let before = service.watch_tick();
+        service.0.watch.lock().unwrap().next_attempt = None;
+        let renewed = service.watch_tick();
+        assert!(renewed.running && renewed.revision > before.revision);
+        let stopped = service.watch_stop();
+        assert!(!stopped.running && !stopped.enabled);
+        assert!(stopped.revision > renewed.revision);
+        assert_eq!(service.watch_tick().revision, stopped.revision);
         assert_eq!(status()["registrations"], 1);
         assert!(service.watch_start(options).unwrap().running);
         assert_eq!(profile.stop().unwrap()["running"], false);

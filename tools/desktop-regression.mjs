@@ -124,7 +124,8 @@ function fixture({ initial, scenario }) {
   const startup = { autostartEnabled: false, autostartSupported: true, silentStartRequested: false, autostartError: null };
   const summary = { ok: true, summary: 'Fixture summary', notification: { results: [{ ok: true, channel: 'webhook' }] } };
   const preview = '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"termping notify"}]}]}}';
-  const applyWatch = (flag) => { running = flag; return { running, daemonReachable: true, lines: [`[watch] ${flag ? 'started' : 'stopped'}`] }; };
+  let watchRevision = 0;
+  const applyWatch = (flag) => { running = flag; return { revision: ++watchRevision, enabled: flag, running, daemonReachable: true, lines: [`[watch] ${flag ? 'started' : 'stopped'}`] }; };
   async function invoke(command, args = {}) {
     calls.push({ command, args });
     if (upcoming[command]) await upcoming[command];
@@ -136,10 +137,12 @@ function fixture({ initial, scenario }) {
     if (command === 'plugin:event|unlisten') return events.get(args.event)?.delete(args.eventId);
     if (command.startsWith('plugin:window|')) return null;
     if (command === 'desktop_prepare_update') {
-      if (!scenario.update) return null;
-      emit('desktop-update-downloading', '9.8.7');
-      if (scenario.update === 'invalid') throw new Error('Invalid signature');
-      return '9.8.7';
+      if (!scenario.update) return false;
+      if (scenario.update === 'offline') return true;
+      args.progress.onmessage({ status: 'downloading', version: '9.8.7' });
+      args.progress.onmessage(scenario.update === 'invalid'
+        ? { status: 'failed' } : { status: 'checked', version: '9.8.7' });
+      return true;
     }
     if (command === 'desktop_install_update') return null;
     if (command === 'get_startup_status') return startup;
@@ -183,7 +186,7 @@ function fixture({ initial, scenario }) {
         return { ok: true, output: 'Fixture Hook success' };
       case 'desktop_watch_start': return applyWatch(true);
       case 'desktop_watch_stop': return applyWatch(false);
-      case 'desktop_notification_history': return Array.from({ length: 18 }, (_, id) => ({
+      case 'desktop_notification_history': return Array.from({ length: scenario.update === 'offline' ? 91 : 18 }, (_, id) => ({
         id, at: now - id * 2670000, duration: (id+1)*74000, test: false, origin: id%3 ? 'hook' : 'watch',
         kind: id === 2 ? 'confirm' : 'complete', source: ['claude','codex','gemini','opencode'][id%4],
         results: [{ channel: 'desktop', ok: true, stage: 'sent' }, { channel: 'webhook', ok: id!==3, stage: id===3?'rejected':'confirmed' }],
@@ -360,7 +363,7 @@ async function checkHighDpi(browser, url) {
 }
 
 async function checkAutomaticUpdate(browser, url) {
-  for (const update of ['valid', 'invalid']) {
+  for (const update of ['valid', 'invalid', 'offline']) {
     const { context, page, errors } = await browserState(browser, url,
       { width: 1280, height: 860, lang: 'en', theme: 'light', update });
     try {
@@ -370,7 +373,35 @@ async function checkAutomaticUpdate(browser, url) {
       const install = page.getByRole('button', { name: 'Install and restart' });
       const installs = () => page.evaluate(() => window.__desktopFixture.calls
         .filter(call => call.command === 'desktop_install_update').map(call => call.args.version));
-      if (update === 'invalid') {
+      if (update === 'offline') {
+        const toggle = page.locator('.watch-toggle input');
+        await page.locator('.watch-toggle input:checked:enabled').waitFor();
+        await page.locator('.watch-toggle label.switch').click();
+        await page.locator('.watch-toggle input:not(:checked):enabled').waitFor();
+        await page.evaluate(() => {
+          window.__desktopFixture.emit('desktop-watch-status', { revision: 1, enabled: true, running: true, lines: [] });
+          Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+          window.__desktopFixture.upcoming.desktop_notification_history = new Promise(() => {});
+        });
+        await navigate(page, 'overview');
+        await page.getByText('Loading notifications…').waitFor();
+        await page.getByText(/Local history request timed out/).waitFor({ timeout: 10000 });
+        await page.evaluate(() => { delete window.__desktopFixture.upcoming.desktop_notification_history; });
+        await page.getByRole('button', { name: 'Retry', exact: true }).click();
+        await page.getByText('91 total', { exact: false }).waitFor();
+        assert.equal(await toggle.isChecked(), false);
+        await page.locator('.watch-toggle label.switch').click();
+        await navigate(page, 'about-project');
+        await page.getByText(/Unable to check GitHub/).waitFor({ timeout: 18000 });
+        await page.getByText('Watch status unknown').waitFor({ timeout: 14000 });
+        await page.evaluate(() => window.__desktopFixture.emit('desktop-watch-status',
+          { revision: 4, enabled: true, running: false, daemonReachable: false, lines: [] }));
+        await page.getByText('Reconnecting', { exact: true }).waitFor();
+        assert.equal(await toggle.isChecked(), true);
+        await page.locator('.watch-toggle label.switch').click();
+        await page.locator('.watch-toggle input:not(:checked):enabled').waitFor();
+        assert.equal(await install.count(), 0);
+      } else if (update === 'invalid') {
         await page.getByText(/signature verification failed/).waitFor();
         assert.equal(await install.count(), 0);
         assert.deepEqual(await installs(), []);
@@ -447,13 +478,13 @@ async function behavior(browser, url) {
   await navigate(page, 'watch');
   await page.locator('.watch-toggle label.switch').first().click();
   await page.waitForFunction(() => window.__desktopFixture.calls.some(({ command }) => command === 'desktop_watch_stop'));
-  await page.evaluate(() => window.__desktopFixture.emit('desktop-watch-status', { running: false, daemonReachable: false, lines: ['[watch] Daemon unavailable'] }));
+  await page.evaluate(() => window.__desktopFixture.emit('desktop-watch-status', { revision: 2, enabled: false, running: false, daemonReachable: false, lines: ['[watch] Daemon unavailable'] }));
   await page.getByText('Daemon unavailable', { exact: false }).waitFor();
   await page.locator('.watch-options input').first().fill('1800');
   await page.locator('.watch-toggle label.switch').click();
   await page.waitForFunction(() => window.__desktopFixture.calls.some(({ command, args }) =>
     command === 'desktop_watch_start' && args.options.intervalMs === 1800));
-  await page.evaluate(() => window.__desktopFixture.emit('desktop-watch-status', { running: true, daemonReachable: true, lines: ['[watch] recovered'] }));
+  await page.evaluate(() => window.__desktopFixture.emit('desktop-watch-status', { revision: 3, enabled: true, running: true, daemonReachable: true, lines: ['[watch] recovered'] }));
   await page.getByText('[watch] recovered', { exact: false }).waitFor();
   actions.push('watch stopped, unavailable and recovered via desktop event');
   await navigate(page, 'overview');

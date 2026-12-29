@@ -1,8 +1,7 @@
 use super::{trusted, DesktopError, Result};
 use std::{sync::Mutex, time::Duration};
-#[cfg(target_os = "linux")]
 use tauri::Manager;
-use tauri::{AppHandle, Emitter, State, WebviewWindow};
+use tauri::{ipc::Channel, AppHandle, State, WebviewWindow};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 // Only verified bytes live here. Neither the package URL nor the bytes are
@@ -46,23 +45,52 @@ fn expected_url(version: &str, target: &str) -> Option<String> {
     Some(format!("https://github.com/wenxingyu/TermPing/releases/download/v{version}/termping-{version}-{suffix}"))
 }
 
+#[derive(serde::Serialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub(crate) enum Progress {
+    Downloading { version: String },
+    Checked { version: String },
+    Failed,
+}
+
+fn parse_proxy(value: &str) -> Result<url::Url> {
+    let url = url::Url::parse(value).map_err(failure)?;
+    if !matches!(url.scheme(), "http" | "https") || url.host().is_none() {
+        return Err(failure("Invalid update proxy"));
+    }
+    Ok(url)
+}
+
+// Return immediately so a slow network request never occupies a WebKit IPC request.
 #[tauri::command]
-pub(crate) async fn desktop_prepare_update(
+pub(crate) fn desktop_prepare_update(
     window: WebviewWindow,
     app: AppHandle,
-    pending: State<'_, Pending>,
-) -> Result<Option<String>> {
+    progress: Channel<Progress>,
+) -> Result<bool> {
     trusted(&window)?;
     if !supported(&app) {
-        return Ok(None);
+        return Ok(false);
     }
-    let updater = app
-        .updater_builder()
-        .timeout(Duration::from_secs(15))
-        .build()
-        .map_err(failure)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = tauri::async_runtime::block_on(prepare(&app, &progress));
+        let _ = progress.send(match result {
+            Ok(version) => Progress::Checked { version },
+            Err(_) => Progress::Failed,
+        });
+    });
+    Ok(true)
+}
+
+async fn prepare(app: &AppHandle, progress: &Channel<Progress>) -> Result<String> {
+    let pending = app.state::<Pending>();
+    let mut builder = app.updater_builder().timeout(Duration::from_secs(12));
+    if let Some(value) = app.state::<super::DesktopService>().update_proxy() {
+        builder = builder.proxy(parse_proxy(&value)?);
+    }
+    let updater = builder.build().map_err(failure)?;
     let Some(mut update) = updater.check().await.map_err(failure)? else {
-        return Ok(Some(app.package_info().version.to_string()));
+        return Ok(app.package_info().version.to_string());
     };
     let version = update.version.clone();
     if expected_url(&version, std::env::consts::OS).as_deref() != Some(update.download_url.as_str())
@@ -78,13 +106,17 @@ pub(crate) async fn desktop_prepare_update(
             cached.version == version && cached.signature == update.signature
         })
     {
-        return Ok(Some(version));
+        return Ok(version);
     }
     update.timeout = Some(Duration::from_secs(300));
-    let _ = window.emit("desktop-update-downloading", &version);
+    progress
+        .send(Progress::Downloading {
+            version: version.clone(),
+        })
+        .map_err(failure)?;
     let bytes = update.download(|_, _| {}, || {}).await.map_err(failure)?;
     *pending.0.lock().map_err(failure)? = Some((update, bytes));
-    Ok(Some(version))
+    Ok(version)
 }
 
 #[tauri::command]
@@ -120,6 +152,17 @@ pub(crate) async fn desktop_install_update(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn update_proxy_accepts_http_endpoints_and_rejects_bad_values() {
+        assert_eq!(
+            parse_proxy("http://127.0.0.1:7890").unwrap().port(),
+            Some(7890)
+        );
+        assert!(parse_proxy("https://proxy.example.org").is_ok());
+        assert!(parse_proxy("file:///secret").is_err());
+        assert!(parse_proxy("invalid").is_err());
+    }
+
     #[test]
     fn only_official_packages_for_supported_targets() {
         assert!(expected_url("4.0.0", "windows")

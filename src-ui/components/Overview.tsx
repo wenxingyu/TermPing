@@ -12,7 +12,7 @@ import {
   Search,
   Send,
 } from 'lucide-react';
-import { desktopInvoke } from '@/lib/desktop';
+import { desktopInvoke, withDeadline, DesktopError } from '@/lib/desktop';
 import { CHANNELS, SOURCES, type AppConfig } from '@/lib/types';
 import ChannelIcon from './ui/ChannelIcon';
 import Dialog from './ui/Dialog';
@@ -64,6 +64,7 @@ function Trend({ values }: { values: number[] }) {
 export default function Overview({ config, navigate, showTest, setShowTest, flush }: Props) {
   const { t, i18n } = useTranslation();
   const [rows, setRows] = useState<Delivery[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
   const [selected, setSelected] = useState<Delivery>();
@@ -75,29 +76,33 @@ export default function Overview({ config, navigate, showTest, setShowTest, flus
     let active = true;
     let busy = false;
     async function load() {
-      if (document.hidden || busy) return;
+      if (busy) return;
       busy = true;
       try {
-        const result = await desktopInvoke<Delivery[]>('desktop_notification_history');
+        const result = await withDeadline(desktopInvoke<Delivery[]>('desktop_notification_history'), 8000);
         if (active) {
           setRows(result);
+          setLoaded(true);
           setError('');
         }
       } catch (e) {
-        if (active) setError(String(e));
+        if (active) setError(e instanceof DesktopError && e.code === 'TIMEOUT' ? t('overview.timeout') : String(e));
       } finally {
         busy = false;
       }
     }
+    // WebKitGTK can still report hidden when the tray window is restored.
     void load();
-    const timer = window.setInterval(load, 10000);
+    const timer = window.setInterval(() => { if (!document.hidden) void load(); }, 10000);
+    window.addEventListener('focus', load);
     document.addEventListener('visibilitychange', load);
     return () => {
       active = false;
       clearInterval(timer);
+      window.removeEventListener('focus', load);
       document.removeEventListener('visibilitychange', load);
     };
-  }, [refresh]);
+  }, [refresh, t]);
 
   const channel = (key: string) => t('channel.' + key, { defaultValue: key });
   const source = (key: string) => t('source.' + key, { defaultValue: key });
@@ -135,7 +140,7 @@ export default function Overview({ config, navigate, showTest, setShowTest, flus
             </div>
             <div>
               <small>{t('overview.' + key)}</small>
-              <strong>{error && i < 3 ? '—' : totals[i]}</strong>
+              <strong>{!loaded && i < 3 ? '—' : totals[i]}</strong>
             </div>
             {i < 3 ? (
               <Trend values={buckets.map((b) => b[i])} />
@@ -244,13 +249,13 @@ export default function Overview({ config, navigate, showTest, setShowTest, flus
           !filtered.length && (
             <div className="empty">
               <Inbox size={35} />
-              {t(rows.length ? 'overview.noMatch' : 'overview.empty')}
+              {t(!loaded ? 'overview.loading' : rows.length ? 'overview.noMatch' : 'overview.empty')}
             </div>
           )
         )}
       </div>
       <div className="pagination">
-        {t('overview.count', { count: filtered.length })}
+        {loaded && t('overview.count', { count: filtered.length })}
         <button
           className="btn"
           aria-label={t('overview.prev')}

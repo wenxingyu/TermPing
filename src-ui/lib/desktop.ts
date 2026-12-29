@@ -21,7 +21,18 @@ export async function desktopInvoke<T>(command: string, args?: Record<string, un
 
 export interface ConfigSnapshot { revision: string; config: AppConfig }
 interface ConfigWrite extends ConfigSnapshot { status: 'saved' | 'conflict' }
-export interface WatchUpdate { running: boolean; daemonReachable: boolean; lines: string[] }
+export async function withDeadline<T>(request: Promise<T>, ms: number): Promise<T> {
+  let timer: number | undefined;
+  try {
+    return await Promise.race([request, new Promise<never>((_, reject) => {
+      timer = window.setTimeout(() => reject(new DesktopError('Request timed out', 'TIMEOUT', true)), ms);
+    })]);
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+export interface WatchUpdate { revision: number; enabled: boolean; running: boolean; daemonReachable: boolean; lines: string[] }
 interface TestResult { output: string; nativeDesktop: NativeNotificationPayload | null }
 type OpenTarget =
   | { kind: 'data_dir' }

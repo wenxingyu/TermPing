@@ -175,14 +175,14 @@ export default function WatchPanel({ config, onUpdate, watch }: Props) {
           <div className="mt-3 flex items-center gap-2.5">
             <button
               onClick={handleWatchStart}
-              disabled={watch.running || checkingHooks}
+              disabled={watch.busy || watch.enabled || checkingHooks}
               className="px-3 py-2 rounded-xl border border-white/[0.14] bg-gradient-to-br from-accent to-accent2 text-white text-sm cursor-pointer disabled:opacity-50"
             >
               {checkingHooks ? (isEn ? 'Checking...' : '检查中...') : t('btn.watchStart')}
             </button>
             <button
               onClick={() => watch.stop()}
-              disabled={!watch.running}
+              disabled={watch.busy || !watch.enabled}
               className="px-3 py-2 rounded-xl border border-white/[0.14] text-sm cursor-pointer disabled:opacity-50"
               style={{
                 background: 'linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.018))',

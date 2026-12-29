@@ -6,6 +6,8 @@
 
 发现新版后，应用在后台下载对应平台的更新包并验证签名和版本号。验证通过后，「关于项目」会显示「安装并重启」。点击后应用先保存待写入的设置，再安装并重启。未点击时继续运行当前版本。更新包暂存在内存中，退出后会释放。
 
+- 需要代理访问 GitHub 时，在 TermPing 使用的 `.env` 中填写 `TERMPING_UPDATE_PROXY=http://127.0.0.1:7890`（替换为实际 HTTP 或 HTTPS 代理地址），保存后点「重新检查」。仅影响支持应用内更新的安装包，检查和下载使用同一代理。未设置时沿用系统网络设置。
+- Linux AppImage 如果在代理环境下启动时出现 `WebKitNetworkProcess` 在 `libsoup` 内崩溃，可完全退出旧实例后，用 `GIO_USE_PROXY_RESOLVER=dummy ./termping-3.1.8-linux-x64.AppImage` 做一次对照（替换为实际文件名）。这只改变这次启动的 GIO 代理解析方式，保留 Rust 更新器和通知通道使用的代理变量。无需改动系统共享库或通知数据库。
 - 请将 AppImage 放在当前用户可写的位置。macOS 请先将应用复制到本地再运行。
 - Windows 便携版、deb 和单独安装的 CLI/Daemon 仍按原方式更新。若无法访问 GitHub 或验签失败，请重新检查或从官方发布页手动获取对应安装包。
 - 桌面版升级不负责替换另行安装的 CLI。如果 Hook 指向其他目录，请用 `termping hooks status` 核对其路径。

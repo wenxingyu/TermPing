@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { listen } from '@tauri-apps/api/event';
-import { desktopInvoke } from '@/lib/desktop';
+import { Channel } from '@tauri-apps/api/core';
+import { desktopInvoke, withDeadline } from '@/lib/desktop';
 import { checkLatestRelease, PROJECT_URL, type UpdateCheckResult } from '@/lib/update-check.mts';
 
 export type UpdateViewState = { status: 'checking' | 'error' } | UpdateCheckResult;
@@ -18,17 +18,39 @@ export function useUpdateCheck(currentVersion: string, flush: () => Promise<unkn
     setUpdateState({ status: 'checking' });
     setPhase('idle');
     try {
+      let downloading = '';
+      type Progress = { status: 'downloading' | 'checked'; version: string } | { status: 'failed' };
+      // Each check owns its channel. Ignore late messages after a timeout or retry.
+      const progress = new Channel<Progress>();
+      let timer: number | undefined;
+      let version: string | null;
       let failed = false;
-      const version = await desktopInvoke<string | null>('desktop_prepare_update').catch(() => {
+      try {
+        version = await new Promise<string | null>((resolve, reject) => {
+          timer = window.setTimeout(() => reject(new Error('Check timed out')), 16000);
+          progress.onmessage = (message) => {
+            if (message.status === 'failed') return reject(new Error('Update failed'));
+            if (message.status === 'checked') return resolve(message.version);
+            downloading = message.version;
+            setPhase('downloading');
+            window.clearTimeout(timer);
+            timer = window.setTimeout(() => reject(new Error('Download timed out')), 310000);
+          };
+          void desktopInvoke<boolean>('desktop_prepare_update', { progress })
+            .then(started => { if (!started) resolve(null); }, reject);
+        });
+      } catch (error) {
+        if (!downloading) throw error;
         failed = true;
-        return null;
-      });
-      // Portable and package-manager builds keep the manual release flow.
+        version = downloading;
+      } finally {
+        progress.onmessage = () => {};
+        window.clearTimeout(timer);
+      }
       if (!version) {
-        const result = await checkLatestRelease(currentVersion);
+        const result = await withDeadline(checkLatestRelease(currentVersion), 12000);
         setUpdateState(result);
         setHasUpdate(result.status === 'update-available');
-        if (failed && result.status === 'update-available') setPhase('downloadFailed');
         return;
       }
       const available = version !== currentVersion;
@@ -38,7 +60,7 @@ export function useUpdateCheck(currentVersion: string, flush: () => Promise<unkn
         releaseUrl: PROJECT_URL + '/releases/tag/v' + version,
       });
       setHasUpdate(available);
-      setPhase(available ? 'ready' : 'idle');
+      setPhase(failed ? 'downloadFailed' : available ? 'ready' : 'idle');
     } catch {
       setPhase('idle');
       setUpdateState({ status: 'error' });
@@ -61,17 +83,9 @@ export function useUpdateCheck(currentVersion: string, flush: () => Promise<unkn
   }, [flush, phase, updateState]);
 
   useEffect(() => {
-    let active = true;
-    const unlisten = listen('desktop-update-downloading', () => {
-      if (active) setPhase('downloading');
-    });
-    void unlisten.catch(() => {}).then(() => { if (active) void runUpdateCheck(); });
+    void runUpdateCheck();
     const timer = window.setInterval(() => void runUpdateCheck(), 60 * 60 * 1000);
-    return () => {
-      active = false;
-      void unlisten.then(stop => stop()).catch(() => {});
-      window.clearInterval(timer);
-    };
+    return () => window.clearInterval(timer);
   }, [runUpdateCheck]);
 
   return { updateState, hasUpdate, runUpdateCheck, phase, installUpdate };

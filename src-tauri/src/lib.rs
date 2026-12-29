@@ -501,17 +501,46 @@ pub fn run() {
             #[cfg(not(target_os = "linux"))]
             build_standard_tray(app.handle())?;
 
+            // Never wait for the webview, log files or configuration refresh
+            // while renewing the daemon's 12-second lease. Keep just the latest
+            // snapshot if the status consumer falls behind.
+            let latest = Arc::new(std::sync::Mutex::new(None::<WatchUpdate>));
+            let outgoing = latest.clone();
+            let lease = runtime.clone();
+            let lease_stop = stop.clone();
+            std::thread::Builder::new()
+                .name("desktop-lease".into())
+                .spawn(move || {
+                    while !lease_stop.load(Ordering::Acquire) {
+                        let status = lease.watch_tick();
+                        let mut slot = outgoing.lock().expect("watch snapshot");
+                        if slot
+                            .as_ref()
+                            .is_none_or(|old| old.revision != status.revision)
+                        {
+                            *slot = Some(status);
+                        }
+                        drop(slot);
+                        std::thread::sleep(Duration::from_secs(1));
+                    }
+                })?;
+
             let handle = app.handle().clone();
             std::thread::Builder::new()
                 .name("desktop-status".into())
                 .spawn(move || {
                     let mut previous = None;
+                    let mut cursor = service::LogCursor::default();
                     while !stop.load(Ordering::Acquire) {
-                        let status = runtime.watch_tick();
-                        let key = (status.running, status.daemon_reachable);
-                        if previous != Some(key) || !status.lines.is_empty() {
-                            let _ = handle.emit_to("main", "desktop-watch-status", &status);
-                            previous = Some(key);
+                        let snapshot = latest.lock().expect("watch snapshot").take();
+                        if let Some(mut status) = snapshot {
+                            if status.running {
+                                status.lines.extend(runtime.watch_logs(&mut cursor));
+                            }
+                            if previous != Some(status.revision) || !status.lines.is_empty() {
+                                let _ = handle.emit_to("main", "desktop-watch-status", &status);
+                                previous = Some(status.revision);
+                            }
                         }
                         if let Some(revision) = runtime.config_change() {
                             let _ = handle.emit_to("main", "desktop-config-changed", revision);

@@ -226,11 +226,11 @@ export default function App() {
 
   // Auto-start watch on first successful config load.
   useEffect(() => {
-    if (config && !watch.running && !didAutoStartWatchRef.current) {
+    if (config && !didAutoStartWatchRef.current) {
       didAutoStartWatchRef.current = true;
-      void watch.start();
+      if (!watch.enabled) void watch.start();
     }
-  }, [config, watch.running, watch.start]);
+  }, [config, watch.enabled, watch.start]);
 
   const handleDismissHooksBanner = useCallback(() => {
     setShowHooksBanner(false);
@@ -424,7 +424,11 @@ export default function App() {
           <PageContext.Provider value={{
             Icon: pageIcons[activePanel as keyof typeof pageIcons],
             running: watch.running,
-            toggle: () => void (watch.running ? watch.stop() : watch.start()),
+            enabled: watch.enabled,
+            stale: watch.stale,
+            busy: watch.busy,
+            failed: watch.failed,
+            toggle: () => void (watch.enabled ? watch.stop() : watch.start()),
           }}>
             {activePanel === 'overview' && (
               <Overview config={config} navigate={navigateToPanel} showTest={showTest} setShowTest={setShowTest} flush={flush}/>

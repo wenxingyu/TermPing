@@ -3,7 +3,25 @@ import type { LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import Switch from './Switch';
 
-export const PageContext = createContext<{ Icon: LucideIcon; running: boolean; toggle: () => void } | null>(null);
+interface Page {
+  Icon: LucideIcon;
+  enabled: boolean;
+  running: boolean;
+  stale: boolean;
+  busy: boolean;
+  failed: boolean;
+  toggle: () => void;
+}
+
+function watchLabel(page: Page) {
+  if (page.busy) return 'watch.changing';
+  if (page.failed) return 'watch.changeFailed';
+  if (page.stale) return 'watch.stale';
+  if (page.enabled && !page.running) return 'watch.reconnecting';
+  return page.running ? 'overview.running' : 'overview.stopped';
+}
+
+export const PageContext = createContext<Page | null>(null);
 
 interface PanelProps {
   title: string;
@@ -33,10 +51,10 @@ export default function Panel({ title, titleId, subtitle, badge, children }: Pan
         {badge}
         {page && (
           <div className="watch-toggle">
-            <span className={page.running ? 'dot good' : 'dot'}>
-              {t(page.running ? 'overview.running' : 'overview.stopped')}
+            <span className={page.running && !page.stale && !page.failed ? 'dot good' : 'dot'}>
+              {t(watchLabel(page))}
             </span>
-            <Switch label={t('ui.watchToggle')} checked={page.running} onChange={page.toggle} />
+            <Switch label={t('ui.watchToggle')} checked={page.enabled} disabled={page.busy} onChange={page.toggle} />
           </div>
         )}
       </div>
