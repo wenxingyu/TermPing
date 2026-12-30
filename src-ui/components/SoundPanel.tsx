@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { AppConfig } from '@/lib/types';
+import { type AppConfig, SOURCES, VOICE_IDS } from '@/lib/types';
 import { desktopInvoke, DesktopError, withDeadline } from '@/lib/desktop';
 import Panel from './ui/Panel';
 
@@ -14,20 +14,38 @@ export default function SoundPanel({ config, onUpdate, onFlush }: Props) {
   const { t } = useTranslation();
   const sound = config.channels.sound;
   const tone = sound.tone === 'drop' ? 'drop' : 'glass';
+  const useVoices = sound.tts && !sound.useCustom && !config.ui.language?.toLowerCase().startsWith('en');
+  const voice = VOICE_IDS.find(id => id === sound.voice) ?? 'xiaohe';
+  const lead = sound.claudeLeadMs === 260 || sound.claudeLeadMs === 700 ? sound.claudeLeadMs : 500;
+  const [sample, setSample] = useState('claude-done');
+  const samples = [
+    ['claude-done', 'Claude'], ['codex-done', 'Codex'],
+    ['claude-confirm', 'Claude'], ['codex-confirm', 'Codex'],
+    ...SOURCES.filter(({ key }) => key !== 'claude' && key !== 'codex')
+      .map(({ key, titleKey }) => [key + '-done', t(titleKey)]),
+    ['herdr-done', 'Herdr'],
+  ];
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
-  async function play(preview: boolean) {
+  function updateSound(patch: Partial<AppConfig['channels']['sound']>) {
+    setStatus('');
+    onUpdate(c => ({
+      ...c, channels: { ...c.channels, sound: { ...c.channels.sound, ...patch } },
+    }));
+  }
+
+  async function play(previewTone: boolean) {
     if (busy) return;
     setBusy(true);
     setStatus('playing');
     try {
-      if (!preview && !await withDeadline(onFlush(), 5000)) {
+      if (!previewTone && !await withDeadline(onFlush(), 5000)) {
         setStatus('saveFailed');
         return;
       }
       const result = await withDeadline(
-        desktopInvoke<string>('desktop_sound_test', { preview: preview ? tone : null }),
-        preview ? 10000 : 26000,
+        desktopInvoke<string>('desktop_sound_test', { preview: previewTone ? tone : useVoices ? `voice:${sample}` : null }),
+        previewTone || useVoices ? 10000 : 26000,
       );
       setStatus(result);
     } catch (error) {
@@ -47,20 +65,61 @@ export default function SoundPanel({ config, onUpdate, onFlush }: Props) {
           <input
             type="checkbox"
             checked={sound.tts}
-            onChange={() =>
-              onUpdate((c) => ({
-                ...c,
-                channels: {
-                  ...c.channels,
-                  sound: { ...c.channels.sound, tts: !c.channels.sound.tts },
-                },
-              }))
-            }
+            onChange={() => updateSound({ tts: !sound.tts })}
             className={checkboxClass}
           />
           <span className="text-sm leading-relaxed">{t('advanced.soundTts')}</span>
         </label>
         <div className="text-xs text-muted">{t('advanced.soundTtsHint')}</div>
+
+        {useVoices && (
+          <fieldset disabled={busy} className="space-y-3">
+            <legend className="text-sm font-medium">{t('voice.title')}</legend>
+            <div className="grid grid-cols-3 gap-2">
+              {VOICE_IDS.map((id) => (
+                <label
+                  key={id}
+                  className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 ${voice === id
+                    ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                    : 'border-[var(--border)] hover:border-[var(--accent)]'}`}
+                >
+                  <input
+                    type="radio"
+                    name="voice"
+                    value={id}
+                    checked={voice === id}
+                    onChange={() => updateSound({ voice: id })}
+                  />
+                  <span className="text-sm">
+                    {t('voice.' + id)}
+                    <span className="block text-xs text-muted">{t('voice.' + id + '.style')}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="flex flex-1 flex-col gap-1 text-xs text-muted">
+                {t('voice.sample')}
+                <select value={sample} onChange={(e) => { setSample(e.target.value); setStatus(''); }}>
+                  {samples.map(([id, name]) => (
+                    <option key={id} value={id}>
+                      {name} · {t(id.endsWith('-confirm') ? 'advanced.lifetime.confirm' : 'advanced.lifetime.complete')}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-muted">
+                {t('voice.lead')}
+                <select value={lead} onChange={(e) => updateSound({ claudeLeadMs: Number(e.target.value) })}>
+                  {[260, 500, 700].map((ms) => <option key={ms} value={ms}>{t('voice.ms', { ms })}</option>)}
+                </select>
+              </label>
+              <button type="button" className="btn primary" onClick={() => void play(false)}>
+                {t('voice.listen')}
+              </button>
+            </div>
+          </fieldset>
+        )}
 
         {!sound.useCustom && (
           <div className="flex items-center gap-3">
@@ -71,10 +130,7 @@ export default function SoundPanel({ config, onUpdate, onFlush }: Props) {
                 value={tone}
                 onChange={(e) => {
                   const value = e.target.value === 'drop' ? 'drop' : 'glass';
-                  onUpdate((c) => ({
-                    ...c,
-                    channels: { ...c.channels, sound: { ...c.channels.sound, tone: value } },
-                  }));
+                  updateSound({ tone: value });
                 }}
               >
                 <option value="glass">{t('advanced.glass')}</option>
@@ -97,15 +153,7 @@ export default function SoundPanel({ config, onUpdate, onFlush }: Props) {
           <input
             type="checkbox"
             checked={sound.useCustom}
-            onChange={() =>
-              onUpdate((c) => ({
-                ...c,
-                channels: {
-                  ...c.channels,
-                  sound: { ...c.channels.sound, useCustom: !c.channels.sound.useCustom },
-                },
-              }))
-            }
+            onChange={() => updateSound({ useCustom: !sound.useCustom })}
             className={checkboxClass}
           />
           <span className="text-sm leading-relaxed">{t('advanced.soundCustom')}</span>
@@ -136,8 +184,7 @@ export default function SoundPanel({ config, onUpdate, onFlush }: Props) {
           </div>
         )}
 
-        {/* Test Button */}
-        <div className="flex items-center gap-2.5 pt-1">
+        {!useVoices && (
           <button
             type="button"
             disabled={busy}
@@ -146,7 +193,7 @@ export default function SoundPanel({ config, onUpdate, onFlush }: Props) {
           >
             {t('btn.soundTest')}
           </button>
-        </div>
+        )}
         {status && (
           <p role="status" className="text-xs leading-relaxed text-muted">
             {t('soundStatus.' + status)}

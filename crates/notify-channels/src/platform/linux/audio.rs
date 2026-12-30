@@ -11,10 +11,10 @@ use std::{
 
 const MODE: &str = "--internal-play-chime";
 
-pub(crate) fn play(name: &str, volume: u32) -> Result<(), Problem> {
+pub(crate) fn play(name: &str, volume: u32, claude_lead_ms: u32) -> Result<(), Problem> {
     let exe = std::env::current_exe().map_err(|_| Problem::Unavailable)?;
     run(
-        Command::new(exe).args([MODE, name, &volume.to_string()]),
+        Command::new(exe).args([MODE, name, &volume.to_string(), &claude_lead_ms.to_string()]),
         Duration::from_secs(5),
     )
 }
@@ -24,9 +24,14 @@ pub fn run_linux_chime() -> Option<ExitCode> {
     if args.next().as_deref() != Some(MODE.as_ref()) {
         return None;
     }
-    let wav = args.next().and_then(|s| embedded_wav(s.to_str()?));
+    let name = args.next();
     let volume = args.next().and_then(|s| s.to_str()?.parse::<u32>().ok());
-    let result = match (wav, volume) {
+    let lead = args
+        .next()
+        .and_then(|s| s.to_str()?.parse().ok())
+        .unwrap_or(500);
+    let wav = name.and_then(|s| embedded_wav(s.to_str()?, lead));
+    let result = match (wav.as_deref(), volume) {
         (Some(wav), Some(volume @ 1..=100)) => pulse(wav, volume),
         _ => Err(()),
     };

@@ -67,6 +67,8 @@ export interface AppConfig {
     sound: {
       enabled: boolean;
       tts: boolean;
+      voice?: typeof VOICE_IDS[number];
+      claudeLeadMs?: number;
       tone?: 'glass' | 'drop';
       volume?: number;
       fallbackBeep: boolean;
@@ -174,6 +176,8 @@ export interface EnvSetupStatus {
 
 export type ChannelKey = 'webhook' | 'telegram' | 'desktop' | 'sound' | 'email' | 'gotify';
 export type SourceKey = 'claude' | 'codex' | 'opencode' | 'gemini' | 'zcode' | 'deepseek' | 'grok' | 'antigravity';
+
+export const VOICE_IDS = ['xiaohe', 'xiaotian', 'jitangmei', 'chunribu', 'mengzai', 'yunzhou'] as const;
 
 export const CHANNELS: { key: ChannelKey; titleKey: string; descKey: string }[] = [
   { key: 'webhook', titleKey: 'channel.webhook', descKey: 'channel.webhook.desc' },

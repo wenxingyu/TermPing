@@ -468,6 +468,49 @@ async function checkAutomaticUpdate(browser, url) {
   }
 }
 
+async function checkChineseVoices(browser, url) {
+  const { context, page, errors } = await browserState(browser, url,
+    { width: 1040, height: 720, lang: 'zh-CN', theme: 'light' });
+  try {
+    page.setDefaultTimeout(6000);
+    await page.locator('#quick-start-title').waitFor();
+    await navigate(page, 'notifications');
+    const openSound = page.locator('.channel-grid .surface-card').filter({ hasText: '声音' }).locator('.link');
+    await openSound.click();
+    const dialog = page.locator('dialog');
+    const voices = dialog.getByRole('radio');
+    assert.equal(await voices.count(), 6);
+    assert(await dialog.getByRole('radio', { name: /小何/ }).isChecked());
+    const lead = dialog.getByLabel('Claude 开头缓冲');
+    const sample = dialog.getByLabel('试听内容');
+    assert.equal(await lead.inputValue(), '500');
+    assert.equal(await sample.locator('option').count(), 11);
+    await dialog.getByRole('radio', { name: /鸡汤妹妹/ }).check();
+    await lead.selectOption('700');
+    await sample.selectOption('claude-confirm');
+    await dialog.getByRole('button', { name: '试听语音' }).click();
+    await dialog.getByText('播放完成。', { exact: true }).waitFor();
+    const saved = await page.evaluate(() => window.__desktopFixture.snapshot().config.channels.sound);
+    assert.equal(saved.voice, 'jitangmei');
+    assert.equal(saved.claudeLeadMs, 700);
+    assert(await page.evaluate(() => window.__desktopFixture.calls.some(({command, args}) =>
+      command === 'desktop_sound_test' && args.preview === 'voice:claude-confirm')));
+    await dialog.screenshot({ path: path.join(output, 'chinese-voices.png') });
+    await page.keyboard.press('Escape');
+    await openSound.click();
+    assert(await dialog.getByRole('radio', { name: /鸡汤妹妹/ }).isChecked());
+    assert.equal(await lead.inputValue(), '700');
+    await dialog.getByLabel('语音播报', { exact: true }).uncheck();
+    assert.equal(await voices.count(), 0);
+    await dialog.getByLabel('语音播报', { exact: true }).check();
+    await dialog.getByLabel('使用自定义提示音', { exact: true }).check();
+    assert.equal(await voices.count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+}
+
 async function checkLinuxDialogs(browser, url) {
   const { context, page, errors } = await browserState(browser, url,
     { width: 1280, height: 860, lang: 'en', theme: 'light', linux: true });
@@ -706,6 +749,7 @@ try {
   await writeFile(path.join(output, 'results.json'), JSON.stringify({ upstream, browser: browser.version(), comparisons }, null, 2));
   const states = await stateScreens(browser, hosted[0].url, hosted[1].url);
   await checkHighDpi(browser, hosted[1].url);
+  await checkChineseVoices(browser, hosted[1].url);
   await checkLinuxDialogs(browser, hosted[1].url);
   await checkAutomaticUpdate(browser, hosted[1].url);
   const actions = await behavior(browser, hosted[1].url);

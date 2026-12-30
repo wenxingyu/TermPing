@@ -15,6 +15,8 @@ use std::{
 #[cfg(any(windows, target_os = "linux"))]
 mod appearance;
 mod card;
+mod recordings;
+use recordings::{embedded_wav, recorded_voice};
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(any(target_os = "linux", test))]
@@ -289,6 +291,16 @@ fn sound(
     if volume == 0 {
         return Ok(SoundStatus::Muted);
     }
+    if let Some(sample) = preview.and_then(|name| name.strip_prefix("voice:")) {
+        let (source, kind) = match sample.rsplit_once('-') {
+            Some((source, "done")) => (source, NotificationKind::Complete),
+            Some((source, "confirm")) => (source, NotificationKind::Confirm),
+            _ => return Err(Problem::Unavailable),
+        };
+        let clip = recorded_voice(&sound.voice, source, kind, settings.ui().english())
+            .ok_or(Problem::Unavailable)?;
+        return play_embedded(env, clip, volume, sound.claude_lead_ms).map(|_| SoundStatus::Played);
+    }
     if let Some(tone) = preview {
         return chime(env, Some(tone), volume, false).map(|_| SoundStatus::Played);
     }
@@ -313,10 +325,10 @@ fn sound(
     let (source, kind) = note
         .map(|n| (n.source.as_str(), n.kind))
         .unwrap_or(("claude", NotificationKind::Complete));
-    if let Some(clip) = recorded_voice(source, kind, english) {
+    if let Some(clip) = recorded_voice(&sound.voice, source, kind, english) {
         // The recording already includes the ending chord. Only fall through
         // to system speech if the local audio player could not play the clip.
-        if play_embedded(env, clip, volume).is_ok() {
+        if play_embedded(env, clip, volume, sound.claude_lead_ms).is_ok() {
             return Ok(SoundStatus::Played);
         }
     }
@@ -445,60 +457,6 @@ try {{
     }
 }
 
-struct Recording {
-    source: &'static str,
-    kind: NotificationKind,
-    name: &'static str,
-    wav: &'static [u8],
-}
-
-macro_rules! recording {
-    ($source:literal, $kind:ident, $suffix:literal) => {
-        Recording {
-            source: $source,
-            kind: NotificationKind::$kind,
-            name: concat!($source, $suffix),
-            wav: include_bytes!(concat!("../sounds/", $source, $suffix, ".wav")),
-        }
-    };
-}
-
-// Routing and the Linux playback helper must agree on the available clips.
-const RECORDINGS: &[Recording] = &[
-    recording!("claude", Complete, "-done"),
-    recording!("codex", Complete, "-done"),
-    recording!("gemini", Complete, "-done"),
-    recording!("opencode", Complete, "-done"),
-    recording!("zcode", Complete, "-done"),
-    recording!("deepseek", Complete, "-done"),
-    recording!("grok", Complete, "-done"),
-    recording!("antigravity", Complete, "-done"),
-    recording!("herdr", Complete, "-done"),
-    recording!("claude", Confirm, "-confirm"),
-    recording!("codex", Confirm, "-confirm"),
-];
-
-fn recorded_voice(source: &str, kind: NotificationKind, english: bool) -> Option<&'static str> {
-    if english {
-        return None;
-    }
-    RECORDINGS
-        .iter()
-        .find(|clip| clip.source == source && clip.kind == kind)
-        .map(|clip| clip.name)
-}
-
-fn embedded_wav(name: &str) -> Option<&'static [u8]> {
-    match name {
-        "glass" => Some(include_bytes!("../sounds/glass.wav")),
-        "drop" => Some(include_bytes!("../sounds/drop.wav")),
-        _ => RECORDINGS
-            .iter()
-            .find(|clip| clip.name == name)
-            .map(|clip| clip.wav),
-    }
-}
-
 fn chime(
     env: &Environment,
     tone: Option<&str>,
@@ -510,7 +468,7 @@ fn chime(
     } else {
         "glass"
     };
-    play_embedded(env, name, volume).or_else(|error| {
+    play_embedded(env, name, volume, 500).or_else(|error| {
         if fallback {
             beep(env).map_err(|_| error)
         } else {
@@ -519,13 +477,18 @@ fn chime(
     })
 }
 
-fn play_embedded(env: &Environment, name: &str, volume: u32) -> Result<(), Problem> {
+fn play_embedded(
+    env: &Environment,
+    name: &str,
+    volume: u32,
+    claude_lead_ms: u32,
+) -> Result<(), Problem> {
     use std::io::Write;
-    let bytes = embedded_wav(name).ok_or(Problem::Unavailable)?;
     #[cfg(target_os = "linux")]
-    if !wsl(env) && linux::audio::play(name, volume).is_ok() {
+    if !wsl(env) && linux::audio::play(name, volume, claude_lead_ms).is_ok() {
         return Ok(());
     }
+    let bytes = embedded_wav(name, claude_lead_ms).ok_or(Problem::Unavailable)?;
     let mut builder = tempfile::Builder::new();
     builder.suffix(".wav");
     // WSL plays through the Windows media player, which needs a mounted drive.
@@ -535,7 +498,7 @@ fn play_embedded(env: &Environment, name: &str, volume: u32) -> Result<(), Probl
         builder.tempfile()
     }
     .map_err(|_| Problem::Failed)?;
-    file.write_all(bytes).map_err(|_| Problem::Failed)?;
+    file.write_all(&bytes).map_err(|_| Problem::Failed)?;
     let path = file.into_temp_path();
     play_file(env, &path, volume, Duration::from_secs(5))
 }
@@ -620,59 +583,6 @@ mod tests {
             speech_result(Err(Problem::Unavailable), Err(Problem::Timeout)),
             Err(Problem::Timeout)
         ));
-    }
-
-    #[test]
-    fn chinese_recordings_match_the_source_and_event() {
-        use NotificationKind::{Complete, Confirm, Error};
-        let mut chord = None;
-        for (source, kind, name) in [
-            ("claude", Complete, "claude-done"),
-            ("codex", Complete, "codex-done"),
-            ("gemini", Complete, "gemini-done"),
-            ("opencode", Complete, "opencode-done"),
-            ("zcode", Complete, "zcode-done"),
-            ("deepseek", Complete, "deepseek-done"),
-            ("grok", Complete, "grok-done"),
-            ("antigravity", Complete, "antigravity-done"),
-            ("herdr", Complete, "herdr-done"),
-            ("claude", Confirm, "claude-confirm"),
-            ("codex", Confirm, "codex-confirm"),
-        ] {
-            assert_eq!(recorded_voice(source, kind, false), Some(name));
-            assert_eq!(recorded_voice(source, kind, true), None);
-            let wav = embedded_wav(name).unwrap();
-            // Preserve the 260 ms startup buffer and the same pre-mixed chord.
-            let pcm = &wav[44..];
-            assert!(pcm[..260 * 48].iter().all(|&byte| byte == 0));
-            let tail = &pcm[pcm.len() - 720 * 48..];
-            assert!(tail.iter().any(|&byte| byte != 0));
-            assert_eq!(*chord.get_or_insert(tail), tail);
-        }
-        for (source, kind) in [
-            ("claude", Error),
-            ("codex", Error),
-            ("gemini", Confirm),
-            ("other", Complete),
-            ("other", Confirm),
-        ] {
-            assert_eq!(recorded_voice(source, kind, false), None);
-        }
-        assert!(embedded_wav("unknown").is_none());
-    }
-
-    #[test]
-    fn embedded_sounds_match_native_linux_format() {
-        for name in ["glass", "drop"]
-            .into_iter()
-            .chain(RECORDINGS.iter().map(|clip| clip.name))
-        {
-            let wav = embedded_wav(name).unwrap();
-            assert_eq!(&wav[8..24], b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
-            assert_eq!(&wav[24..28], &24000u32.to_le_bytes());
-            assert_eq!(&wav[34..40], b"\x10\0data");
-            assert_eq!(&wav[40..44], &((wav.len() - 44) as u32).to_le_bytes());
-        }
     }
 
     #[test]

@@ -23,6 +23,32 @@ fn file(path: &Path, data: impl AsRef<[u8]>) {
 }
 
 #[test]
+fn chinese_voice_preferences_survive_reload_and_preserve_legacy_settings() {
+    let sandbox = tempfile::tempdir().unwrap();
+    let process = env(&[]);
+    let picked = paths(sandbox.path(), &process, false);
+    file(
+        &picked.settings(),
+        br#"{"version":2,"channels":{"sound":{"tts":false,"tone":"drop"}}}"#,
+    );
+    let old = Settings::load(&picked, &process).sound();
+    assert_eq!(old.voice, "xiaohe");
+    assert_eq!(old.claude_lead_ms, 500);
+    assert!(!old.tts);
+    assert_eq!(old.tone.as_deref(), Some("drop"));
+    for (lead, expected) in [(260, 260), (700, 700), (999999, 500)] {
+        let mut settings = Settings::load(&picked, &process).value().clone();
+        settings["channels"]["sound"]["voice"] = json!("yunzhou");
+        settings["channels"]["sound"]["claudeLeadMs"] = json!(lead);
+        Settings::save_patch(&picked, &process, Some(settings)).unwrap();
+        let sound = Settings::load(&picked, &process).sound();
+        assert_eq!(sound.voice, "yunzhou");
+        assert_eq!(sound.claude_lead_ms, expected);
+        assert!(!sound.tts);
+    }
+}
+
+#[test]
 fn environment_priority_is_explicit_or_inherited_and_first_file_only() {
     let sandbox = tempfile::tempdir().unwrap();
     let explicit = sandbox.path().join("profile.env");

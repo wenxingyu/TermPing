@@ -133,6 +133,8 @@ pub struct DesktopSettings {
 pub struct SoundSettings {
     pub volume: Option<f64>,
     pub tone: Option<String>,
+    pub voice: String,
+    pub claude_lead_ms: u32,
     pub fallback_beep: bool,
     pub use_custom: bool,
     pub custom_path: Option<String>,
@@ -379,6 +381,12 @@ impl Settings {
         SoundSettings {
             volume: number(&channel["volume"]),
             tone: string(&channel["tone"]).map(str::to_owned),
+            voice: string(&channel["voice"]).unwrap_or("xiaohe").to_owned(),
+            claude_lead_ms: match channel["claudeLeadMs"].as_u64() {
+                Some(260) => 260,
+                Some(700) => 700,
+                _ => 500,
+            },
             fallback_beep: truthy(&channel["fallbackBeep"]),
             use_custom: truthy(&channel["useCustom"]),
             custom_path: string(&channel["customPath"]).map(str::to_owned),

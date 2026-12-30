@@ -28,7 +28,7 @@ For watching existing session files, use `termping watch --sources codex`. To en
 
 ## Sounds and Linux desktop cards
 
-In Chinese, all nine tools use built-in Xiaohe 3.0 recordings for completion alerts by default. Claude and Codex also use them for confirmation requests. All 11 recordings include a closing chord and play offline without an API key. English alerts, other events and playback fallback use system speech. See [audio credits](crates/notify-channels/sounds/README.md).
+In Chinese, choose one of six offline voices in **Notification channels → Sound**. Xiaohe is the default. Each voice covers completion alerts for all nine tools and confirmation requests for Claude and Codex. Preview any of the 11 phrases, or adjust Claude’s startup silence (260, 500 or 700 ms, default 500 ms) if your device clips the first consonant. The recordings include a closing chord and need no API key. English alerts, other events and playback fallback use system speech. See [audio credits](crates/notify-channels/sounds/README.md).
 
 Custom WAV files take priority. Disable speech for a chime alone. Set `channels.sound.tone` to `glass` (default) or `drop`. In sound settings, Preview plays the selected chime and Play test simulates a Claude completion using the current settings. Neither sends notifications to other channels.
 

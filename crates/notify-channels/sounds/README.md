@@ -1,8 +1,21 @@
 # TermPing notification audio
 
-The 11 Chinese recordings use Doubao Xiaohe 3.0 (小何 3.0). Each file contains
-260 ms of added leading silence, speech and a closing chord. All bundled WAVs
-are mono PCM16 at 24 kHz with a 44-byte header.
+The 66 Chinese recordings use six Doubao 3.0 voices. Each voice has the same
+11 filenames below. Xiaohe is in this directory. Other voices use a subdirectory
+named after the `channels.sound.voice` setting. The 24 kHz mono PCM16 WAVs have a
+44-byte header, leading silence, speech and a closing chord. Claude recordings
+start with 500 ms of silence. Playback can adjust this to 260 or 700 ms via
+`channels.sound.claudeLeadMs`. Recordings for other tools have 260 ms of
+added silence.
+
+| Setting | Voice | Doubao voice ID |
+| --- | --- | --- |
+| `xiaohe` (default) | 小何 | `multi_female_xiaohe_taiwan_v3_uranus_bigtts` |
+| `xiaotian` | 小天 | `multi_male_taocheng_v3_uranus_bigtts` |
+| `jitangmei` | 鸡汤妹妹 | `multi_female_jitangmei_v3_uranus_bigtts` |
+| `chunribu` | 春日部姐姐 | `multi_female_chunribu_v3_uranus_bigtts` |
+| `mengzai` | 亮嗓萌仔 | `multi_male_liangsangmengzai_v3_uranus_bigtts` |
+| `yunzhou` | 云舟 | `multi_male_m191_v3_uranus_bigtts` |
 
 | File | Speech |
 | --- | --- |

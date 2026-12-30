@@ -63,6 +63,8 @@
     "sound": {
       "enabled": true,
       "tts": true,
+      "voice": "xiaohe",
+      "claudeLeadMs": 500,
       "fallbackBeep": true,
       "useCustom": false,
       "customPath": ""
