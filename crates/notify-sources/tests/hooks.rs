@@ -1283,6 +1283,88 @@ fn codex_stop_uses_only_the_current_turn_prompt_for_desktop_titles() {
 }
 
 #[test]
+fn claude_completion_uses_the_same_session_and_prompt_across_tool_calls() {
+    let root = tempfile::tempdir().unwrap();
+    let ctx = context(root.path(), Platform::current());
+    let transcript = root.path().join("unrelated-name.jsonl");
+    let rows = [
+        json!({"type":"user","sessionId":"s","promptId":"p","uuid":"u","message":"question"}),
+        json!({"type":"assistant","message":{"content":[{"type":"tool_use"}]}}),
+        json!({"type":"user","uuid":"result","message":{"content":[{"type":"tool_result"}]}}),
+        json!({"type":"user","isSidechain":true,"sessionId":"child","promptId":"other"}),
+        json!({"type":"assistant","uuid":"reply","message":"watch answer"}),
+    ];
+    let mut watch = WatchSessions::default();
+    watch.claude_quiet_ms = 500;
+    let mut file = fs::File::create(&transcript).unwrap();
+    for row in rows {
+        writeln!(file, "{row}").unwrap();
+        watch.claude_record(transcript.to_str().unwrap(), &row, 1000, false);
+    }
+    let watched = watch.flush(1500).pop().unwrap();
+    assert_eq!(watched.session_id.as_deref(), Some("s"));
+    assert_eq!(watched.turn_id.as_deref(), Some("p"));
+    let stop = |input| norm(&ctx, SourceId::Claude, input, 2000, None).unwrap();
+    let hook = stop(
+        json!({"hook_event_name":"Stop","transcript_path":transcript,
+        "session_id":"s","last_assistant_message":"hook answer"}),
+    );
+    assert_eq!(hook.turn_id, watched.turn_id);
+    assert!(hook
+        .dedupe_key
+        .as_deref()
+        .unwrap()
+        .starts_with("claude-complete:"));
+    assert_eq!(hook.dedupe_key, watched.dedupe_key);
+
+    let direct = |session: &str, prompt: &str, reply: &str| {
+        stop(json!({
+            "hook_event_name":"Stop","session_id":session,"prompt_id":prompt,
+            "last_assistant_message":reply
+        }))
+        .dedupe_key
+    };
+    assert_eq!(direct("s", "p", "changed"), watched.dedupe_key);
+    assert_ne!(direct("other", "p", "watch answer"), watched.dedupe_key);
+    assert_ne!(direct("s", "next", "watch answer"), watched.dedupe_key);
+    assert_ne!(direct("s", "p", "Error: failed"), watched.dedupe_key);
+    assert_eq!(direct("", "p", "done"), None);
+    assert_eq!(direct("s", " ", "done"), None);
+}
+
+#[test]
+fn claude_legacy_prompt_uuid_is_shared_and_cleared_on_the_next_prompt() {
+    let root = tempfile::tempdir().unwrap();
+    let ctx = context(root.path(), Platform::current());
+    let transcript = root.path().join("legacy.jsonl");
+    let mut file = fs::File::create(&transcript).unwrap();
+    let mut watch = WatchSessions::default();
+    watch.claude_quiet_ms = 500;
+    for uuid in [Some("user-id"), None] {
+        for row in [
+            json!({"type":"user","uuid":uuid,"message":"question"}),
+            json!({"type":"assistant","uuid":"answer-id","message":"done"}),
+        ] {
+            writeln!(file, "{row}").unwrap();
+            watch.claude_record(transcript.to_str().unwrap(), &row, 1000, false);
+        }
+        let watched = watch.flush(1500).pop().unwrap();
+        let hook = norm(
+            &ctx,
+            SourceId::Claude,
+            json!({"hook_event_name":"Stop",
+            "session_id":"legacy","transcript_path":transcript}),
+            2000,
+            None,
+        )
+        .unwrap();
+        assert_eq!(watched.turn_id.as_deref(), uuid);
+        assert_eq!(hook.dedupe_key.is_some(), uuid.is_some());
+        assert_eq!(watched.dedupe_key, hook.dedupe_key);
+    }
+}
+
+#[test]
 fn claude_stop_prefers_hook_reply_over_unflushed_tool_state() {
     let root = tempfile::tempdir().unwrap();
     let ctx = context(root.path(), Platform::current());

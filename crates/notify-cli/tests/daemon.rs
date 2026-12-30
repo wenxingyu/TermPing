@@ -100,14 +100,17 @@ impl Sandbox {
         self.rpc("GetStatus", json!({"event_id":id}))["receipt"].clone()
     }
     fn hook(&self, transcript: &Path, answer: &str) -> Child {
+        self.hook_input("gemini", json!({"hook_event_name":"AfterAgent","transcript_path":transcript,"prompt_response":answer}))
+    }
+    fn hook_input(&self, source: &str, input: Value) -> Child {
         let mut child = self
-            .command(&["notify", "--source", "gemini", "--from-hook"])
+            .command(&["notify", "--source", source, "--from-hook"])
+            .env("CLAUDE_HOOK_NOTIFY_DELAY_MS", "0")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        let input = json!({"hook_event_name":"AfterAgent","transcript_path":transcript,"prompt_response":answer});
         child
             .stdin
             .take()
@@ -115,6 +118,15 @@ impl Sandbox {
             .write_all(&serde_json::to_vec(&input).unwrap())
             .unwrap();
         child
+    }
+    fn wait_for_watch_log(&self, needle: &str) {
+        until(|| {
+            fs::read_dir(self.root().join("watch-logs"))
+                .ok()?
+                .flatten()
+                .any(|entry| fs::read_to_string(entry.path()).is_ok_and(|log| log.contains(needle)))
+                .then_some(())
+        });
     }
 }
 
@@ -483,26 +495,67 @@ fn daemon_watch_and_hook_share_the_same_delivery_claim() {
         "RegisterSession",
         json!({"session_id":"watcher","watch":{"sources":["gemini"],"gemini_quiet_ms":500}}),
     );
-    let contains_log = |needle: &str| {
-        fs::read_dir(sandbox.root().join("watch-logs"))
-            .ok()
-            .into_iter()
-            .flatten()
-            .flatten()
-            .any(|entry| fs::read_to_string(entry.path()).is_ok_and(|log| log.contains(needle)))
-    };
-    until(|| contains_log("[watch][gemini] following").then_some(()));
+    sandbox.wait_for_watch_log("[watch][gemini] following");
     let hook = sandbox.hook(&file, "hook watch shared answer");
     let (socket, body) = post(&server);
     assert!(body.contains("hook watch shared answer"));
     respond(socket);
     assert!(hook.wait_with_output().unwrap().status.success());
     fs::write(&file, br#"{"messages":[{"type":"user","timestamp":"2024-01-01T00:00:00Z","content":"task"},{"type":"gemini","timestamp":"2024-01-01T00:00:01Z","content":"hook watch shared answer"}]}"#).unwrap();
-    until(|| contains_log("duplicate notification suppressed").then_some(()));
+    sandbox.wait_for_watch_log("duplicate notification suppressed");
     assert_eq!(
         server.accept().unwrap_err().kind(),
         std::io::ErrorKind::WouldBlock
     );
+}
+
+#[test]
+fn claude_watch_and_stop_dedupe_by_prompt_even_when_replies_differ() {
+    let (server, url) = server();
+    let sandbox = Sandbox::new(Some(&url));
+    let file = sandbox
+        .root()
+        .join(".claude/projects/test/transcript.jsonl");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    writeln!(
+        fs::File::create(&file).unwrap(),
+        "{}",
+        json!({"type":"user","sessionId":"s","promptId":"one","uuid":"msg","message":"check"})
+    )
+    .unwrap();
+    let _daemon = sandbox.spawn();
+    sandbox.rpc(
+        "RegisterSession",
+        json!({"session_id":"watcher","watch":{"sources":["claude"],"claude_quiet_ms":500}}),
+    );
+    sandbox.wait_for_watch_log("[watch][claude] following");
+    let send_stop = |prompt: &str| {
+        let hook = sandbox.hook_input(
+            "claude",
+            json!({
+                "hook_event_name":"Stop","transcript_path":file,"session_id":"s",
+                "prompt_id":prompt,"last_assistant_message":"same hook reply"
+            }),
+        );
+        let (socket, body) = post(&server);
+        respond(socket);
+        assert!(body.contains("same hook reply"), "{body}");
+        assert!(hook.wait_with_output().unwrap().status.success());
+    };
+    send_stop("one");
+    writeln!(
+        fs::OpenOptions::new().append(true).open(&file).unwrap(),
+        "{}",
+        json!({"type":"assistant","sessionId":"s","message":"different transcript reply"})
+    )
+    .unwrap();
+    sandbox.wait_for_watch_log("duplicate notification suppressed for claude");
+    assert_eq!(
+        server.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    // A new prompt can finish before its user message reaches the transcript.
+    send_stop("two");
 }
 
 #[test]

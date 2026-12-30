@@ -1,6 +1,6 @@
 {
   "name": "termping",
-  "version": "3.1.13",
+  "version": "3.1.14",
   "description": "TermPing：终端任务提醒助手（Claude/Codex/Gemini），支持耗时阈值与多通道推送。",
   "scripts": {
     "dev": "node tools/desktop-build.mjs dev",

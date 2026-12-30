@@ -28,7 +28,7 @@ termping hooks install --target codex
 
 ## 提示音和 Linux 桌面卡片
 
-中文界面默认用内置的小何语音播报 Claude 和 Codex 的「已完成」与「需要确认」。四条录音均含和弦尾音，离线播放，无需 API Key。英文界面、其他来源、失败提醒或录音无法播放时使用系统语音。详见[音频来源](crates/notify-channels/sounds/README.md)。
+中文界面默认用内置的小何 3.0 语音播报全部 9 个工具的「已完成」，以及 Claude 和 Codex 的「需要确认」。11 条录音均含和弦尾音，可离线播放，无需 API Key。英文界面、其他提醒或录音无法播放时使用系统语音。详见[音频来源](crates/notify-channels/sounds/README.md)。
 
 在「通知通道 → 声音」中，自定义 WAV 优先。关闭语音播报后可只播放「琉璃」（默认）或「水滴」，对应的 `channels.sound.tone` 为 `glass` 或 `drop`。「试听」只播放选中的提示音，「播放测试」按当前设置模拟 Claude 完成提醒。两者均不触发其他通知通道。
 

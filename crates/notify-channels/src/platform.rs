@@ -445,28 +445,57 @@ try {{
     }
 }
 
+struct Recording {
+    source: &'static str,
+    kind: NotificationKind,
+    name: &'static str,
+    wav: &'static [u8],
+}
+
+macro_rules! recording {
+    ($source:literal, $kind:ident, $suffix:literal) => {
+        Recording {
+            source: $source,
+            kind: NotificationKind::$kind,
+            name: concat!($source, $suffix),
+            wav: include_bytes!(concat!("../sounds/", $source, $suffix, ".wav")),
+        }
+    };
+}
+
+// Routing and the Linux playback helper must agree on the available clips.
+const RECORDINGS: &[Recording] = &[
+    recording!("claude", Complete, "-done"),
+    recording!("codex", Complete, "-done"),
+    recording!("gemini", Complete, "-done"),
+    recording!("opencode", Complete, "-done"),
+    recording!("zcode", Complete, "-done"),
+    recording!("deepseek", Complete, "-done"),
+    recording!("grok", Complete, "-done"),
+    recording!("antigravity", Complete, "-done"),
+    recording!("herdr", Complete, "-done"),
+    recording!("claude", Confirm, "-confirm"),
+    recording!("codex", Confirm, "-confirm"),
+];
+
 fn recorded_voice(source: &str, kind: NotificationKind, english: bool) -> Option<&'static str> {
     if english {
         return None;
     }
-    match (source, kind) {
-        ("claude", NotificationKind::Complete) => Some("claude-done"),
-        ("claude", NotificationKind::Confirm) => Some("claude-confirm"),
-        ("codex", NotificationKind::Complete) => Some("codex-done"),
-        ("codex", NotificationKind::Confirm) => Some("codex-confirm"),
-        _ => None,
-    }
+    RECORDINGS
+        .iter()
+        .find(|clip| clip.source == source && clip.kind == kind)
+        .map(|clip| clip.name)
 }
 
 fn embedded_wav(name: &str) -> Option<&'static [u8]> {
     match name {
         "glass" => Some(include_bytes!("../sounds/glass.wav")),
         "drop" => Some(include_bytes!("../sounds/drop.wav")),
-        "claude-done" => Some(include_bytes!("../sounds/claude-done.wav")),
-        "claude-confirm" => Some(include_bytes!("../sounds/claude-confirm.wav")),
-        "codex-done" => Some(include_bytes!("../sounds/codex-done.wav")),
-        "codex-confirm" => Some(include_bytes!("../sounds/codex-confirm.wav")),
-        _ => None,
+        _ => RECORDINGS
+            .iter()
+            .find(|clip| clip.name == name)
+            .map(|clip| clip.wav),
     }
 }
 
@@ -600,6 +629,13 @@ mod tests {
         for (source, kind, name) in [
             ("claude", Complete, "claude-done"),
             ("codex", Complete, "codex-done"),
+            ("gemini", Complete, "gemini-done"),
+            ("opencode", Complete, "opencode-done"),
+            ("zcode", Complete, "zcode-done"),
+            ("deepseek", Complete, "deepseek-done"),
+            ("grok", Complete, "grok-done"),
+            ("antigravity", Complete, "antigravity-done"),
+            ("herdr", Complete, "herdr-done"),
             ("claude", Confirm, "claude-confirm"),
             ("codex", Confirm, "codex-confirm"),
         ] {
@@ -616,7 +652,8 @@ mod tests {
         for (source, kind) in [
             ("claude", Error),
             ("codex", Error),
-            ("gemini", Complete),
+            ("gemini", Confirm),
+            ("other", Complete),
             ("other", Confirm),
         ] {
             assert_eq!(recorded_voice(source, kind, false), None);
@@ -626,14 +663,10 @@ mod tests {
 
     #[test]
     fn embedded_sounds_match_native_linux_format() {
-        for name in [
-            "glass",
-            "drop",
-            "claude-done",
-            "codex-done",
-            "claude-confirm",
-            "codex-confirm",
-        ] {
+        for name in ["glass", "drop"]
+            .into_iter()
+            .chain(RECORDINGS.iter().map(|clip| clip.name))
+        {
             let wav = embedded_wav(name).unwrap();
             assert_eq!(&wav[8..24], b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
             assert_eq!(&wav[24..28], &24000u32.to_le_bytes());

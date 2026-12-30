@@ -85,8 +85,13 @@ impl SourceAdapter for Claude {
 
         let mut output = text(&value["last_assistant_message"]);
         let turn = if let Some(path) = transcript.as_deref() {
-            let Some(turn) = stop_turn(path, call.now.0, !output.is_empty(), std::thread::sleep)
-            else {
+            let Some(turn) = stop_turn(
+                path,
+                call.now.0,
+                prompt_id(value),
+                !output.is_empty(),
+                std::thread::sleep,
+            ) else {
                 return Ok(None);
             };
             if call.claude_only_interactive && turn.sdk && sdk.is_none() {
@@ -105,22 +110,41 @@ impl SourceAdapter for Claude {
         let mut event = hook_completion(ID, value, call.now.0, output);
         event.user_text.clone_from(&turn.user);
         event.duration_ms = turn.stop_duration(&event.output, call.now.0);
+        // Stop can arrive before the transcript has caught up to this prompt.
+        event.session_id = event.session_id.or_else(|| turn.session_id.clone());
+        event.turn_id = optional(prompt_id(value)).or_else(|| turn.turn_id());
         let session = event.session_id.clone().unwrap_or_default();
         event.session_title = turn
             .title()
             .or_else(|| registry_title(&ctx.home, &session))
             .map(bounded_title)
             .unwrap_or_default();
-        if is_failure(&event.output) {
-            task_error(&mut event, "Claude");
-        } else {
-            event.task.get_or_insert_with(|| "Claude 完成".into());
+        finish_completion(&mut event);
+        if event.kind == EventKind::Completed {
             event.delay_ms = std::env::var("CLAUDE_HOOK_NOTIFY_DELAY_MS")
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(1200);
         }
         Ok(Some(event))
+    }
+}
+
+fn prompt_id(value: &Value) -> &str {
+    str_at(value, &["prompt_id", "promptId", "turn_id", "turnId"])
+}
+
+fn finish_completion(event: &mut Event) {
+    let prefix = if is_failure(&event.output) {
+        task_error(event, "Claude");
+        "claude-failed"
+    } else {
+        event.task.get_or_insert_with(|| "Claude 完成".into());
+        "claude-complete"
+    };
+    // Without both IDs the delivery layer falls back to its text fingerprint.
+    if let (Some(session), Some(turn)) = (&event.session_id, &event.turn_id) {
+        event.dedupe_key = Some(format!("{prefix}:{}", key(&[session, turn])));
     }
 }
 
@@ -153,6 +177,7 @@ fn stop_records(path: &Path) -> Vec<Value> {
 fn stop_turn(
     path: &Path,
     now: u64,
+    expected_prompt: &str,
     has_reply: bool,
     mut wait: impl FnMut(std::time::Duration),
 ) -> Option<Turn> {
@@ -162,29 +187,35 @@ fn stop_turn(
             wait(std::time::Duration::from_millis(delay));
         }
         let mut turn = Turn::default();
-        let mut user_id = String::new();
         for record in stop_records(path) {
             if record["isSidechain"] == true || record["agent_id"].is_string() {
                 continue;
             }
             turn.observe(&record, now);
-            match record["type"].as_str() {
-                Some("user") if !has_block(&record, "tool_result") => {
-                    user_id = text(&record["uuid"]);
-                }
-                Some("assistant") if text(&record["message"]).is_empty() => {
-                    // An earlier progress message is not the final answer.
-                    turn.assistant.clear();
-                    turn.assistant_at = None;
-                }
-                _ => {}
+            if record["type"] == "assistant" && text(&record["message"]).is_empty() {
+                // An earlier progress message is not the final answer.
+                turn.assistant.clear();
+                turn.assistant_at = None;
             }
+        }
+        // Do not attribute the previous prompt's response or timing to this Stop.
+        if !expected_prompt.is_empty()
+            && turn
+                .prompt_id
+                .as_deref()
+                .is_some_and(|id| id != expected_prompt)
+        {
+            if !has_reply {
+                continue;
+            }
+            turn.user.clear();
+            turn.user_at = None;
         }
         if has_reply {
             return Some(turn);
         }
         if let Some(start) = turn.user_at {
-            let key = (user_id, start, turn.user.clone());
+            let key = (turn.turn_id(), start, turn.user.clone());
             if first_user.get_or_insert_with(|| key.clone()) != &key {
                 return None;
             }
@@ -414,6 +445,9 @@ fn registry_title(home: &Path, session: &str) -> Option<String> {
 #[derive(Default)]
 pub(crate) struct Turn {
     sdk: bool,
+    session_id: Option<String>,
+    prompt_id: Option<String>,
+    user_uuid: Option<String>,
     user_at: Option<u64>,
     assistant_at: Option<u64>,
     due: Option<u64>,
@@ -433,6 +467,10 @@ fn has_block(record: &Value, kind: &str) -> bool {
 }
 
 impl Turn {
+    fn turn_id(&self) -> Option<String> {
+        self.prompt_id.as_ref().or(self.user_uuid.as_ref()).cloned()
+    }
+
     fn stop_duration(&self, reply: &str, stopped_at: u64) -> Option<u64> {
         // Stop can supply the final reply while the transcript still contains
         // only a progress update. Never pair that update's time with the reply.
@@ -470,6 +508,9 @@ impl Turn {
             return;
         }
         self.note_origin(record);
+        if let Some(id) = optional(str_at(record, &["sessionId", "session_id"])) {
+            self.session_id = Some(id);
+        }
         if let Some(path) = path_at(record, &["cwd"]) {
             self.cwd = Some(path);
         }
@@ -478,10 +519,19 @@ impl Turn {
             Some("custom-title") => self.custom_title = optional(&text(&record["customTitle"])),
             Some("ai-title") => self.ai_title = optional(&text(&record["aiTitle"])),
             Some("user") if has_block(record, "tool_result") => {
+                // Watch may start mid-turn. Never use a tool result's own UUID.
+                if self.prompt_id.is_none() {
+                    self.prompt_id = optional(prompt_id(record));
+                }
                 self.waiting_on_tool = true;
                 self.due = None;
             }
             Some("user") => {
+                if record["isMeta"] != true {
+                    // Older transcripts may only identify the original user message.
+                    self.prompt_id = optional(prompt_id(record));
+                    self.user_uuid = optional(str_at(record, &["uuid"]));
+                }
                 self.user_at = Some(time);
                 self.assistant_at = None;
                 self.user = text(&record["message"]);
@@ -534,7 +584,16 @@ impl Turn {
         }
         self.due = None;
         let mut event = Event::new(ID, Origin::Watch, EventKind::Completed, now);
-        event.session_id = optional(session);
+        // Watch indexes transcripts by path, while Stop supplies a session ID.
+        event.session_id = self.session_id.clone().or_else(|| {
+            let path = Path::new(session);
+            if path.extension().is_some_and(|ext| ext == "jsonl") {
+                path.file_stem()?.to_str().and_then(optional)
+            } else {
+                optional(session)
+            }
+        });
+        event.turn_id = self.turn_id();
         event.session_title = self.title().map(bounded_title).unwrap_or_default();
         event.cwd = self.cwd.clone();
         event.user_text = self.user.clone();
@@ -543,11 +602,7 @@ impl Turn {
             .assistant_at?
             .checked_sub(self.user_at.unwrap_or(self.assistant_at?));
         self.notified = true;
-        if is_failure(&event.output) {
-            task_error(&mut event, "Claude");
-        } else {
-            event.task = Some("Claude 完成".into());
-        }
+        finish_completion(&mut event);
         Some(event)
     }
 }
@@ -556,6 +611,28 @@ impl Turn {
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn stop_never_borrows_a_previous_prompts_answer_or_timing() {
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        let path = file.path().to_owned();
+        let mut append = |id: &str| {
+            writeln!(
+                file,
+                "{}",
+                json!({"type":"user","promptId":id,"message":id})
+            )
+            .unwrap();
+            writeln!(file, "{}", json!({"type":"assistant","message":id})).unwrap();
+        };
+        append("old");
+        let early = stop_turn(&path, 1000, "new", true, |_| panic!("hook has reply")).unwrap();
+        assert!(early.user.is_empty());
+        assert_eq!(early.stop_duration("new", 1000), None);
+        let flushed = stop_turn(&path, 1000, "new", false, |_| append("new")).unwrap();
+        assert_eq!(flushed.assistant, "new");
+        assert_eq!(flushed.turn_id().as_deref(), Some("new"));
+    }
 
     #[test]
     fn stop_waits_for_a_complete_reply_and_ignores_progress() {
@@ -576,7 +653,7 @@ mod tests {
             )
             .unwrap();
             let mut attempts = 0;
-            let turn = stop_turn(&path, 1000, false, |_| {
+            let turn = stop_turn(&path, 1000, "", false, |_| {
                 attempts += 1;
                 match attempts {
                     1 => write!(file, "{{\"type\":\"assistant\",").unwrap(),
@@ -602,9 +679,9 @@ mod tests {
         )
         .unwrap();
         let mut waited = std::time::Duration::ZERO;
-        assert!(stop_turn(&path, 1000, false, |delay| waited += delay).is_none());
+        assert!(stop_turn(&path, 1000, "", false, |delay| waited += delay).is_none());
         assert!(waited.as_millis() <= 700);
-        assert!(stop_turn(&path, 1000, false, |_| {
+        assert!(stop_turn(&path, 1000, "", false, |_| {
             writeln!(
                 file,
                 "{}",

@@ -277,7 +277,7 @@
   "advanced.drop": "水滴",
   "advanced.previewTone": "试听",
   "advanced.soundTts": "语音播报",
-  "advanced.soundTtsHint": "Claude 和 Codex 的完成、确认提醒使用小何语音，已含和弦尾音。其他提醒使用系统语音。关闭后仅播放提示音。",
+  "advanced.soundTtsHint": "所有工具的完成提醒和 Claude、Codex 的确认提醒均使用内置的小何语音，自带和弦尾音。其他提醒使用系统语音。关闭后仅播放提示音。",
   "advanced.soundCustom": "使用自定义提示音",
   "advanced.soundCustomPath": "提示音文件路径",
   "advanced.soundCustomPlaceholder": "C:\\path\\to\\sound.wav 或 /mnt/c/...",
