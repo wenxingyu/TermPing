@@ -22,7 +22,7 @@ termping hooks install --target codex
 
 Set up a destination in Channels, choose a tool and threshold in Sources, then select Test notification in Overview. Leave credential fields blank to use .env. Credentials entered in the form are saved in plain text in settings.json.
 
-Overview shows up to 500 deliveries from the last 24 hours. Select a row to inspect individual channel results. The local `daemon/history.sqlite3` file stores delivery metadata such as source, event type, time, duration, and channel status. It excludes task content and credentials. Each new record triggers cleanup of expired rows.
+Overview shows up to 500 deliveries from the last 24 hours. Select a row to see the title, message and channel results. Titles and messages may contain sensitive information and are saved in plain text in the local `daemon/history.sqlite3` by default. Turn off **Save notification content** in system settings to store only metadata for future deliveries. Each new record triggers cleanup of expired and excess rows.
 
 For watching existing session files, use `termping watch --sources codex`. To enable persistent queuing, run `termping daemon start`. On Windows, the executable is `termping.exe`.
 

@@ -31,6 +31,33 @@ interface Delivery {
   results: { channel: string; ok: boolean; stage: string }[];
 }
 
+interface Content {
+  title: string;
+  body: string;
+}
+
+function NotificationContent({ id }: { id: number }) {
+  const { t } = useTranslation();
+  const [content, setContent] = useState<Content | null | 'error'>();
+  useEffect(() => {
+    let active = true;
+    withDeadline(desktopInvoke<Content | null>('desktop_notification_content', { id }), 8000)
+      .then((value) => { if (active) setContent(value); })
+      .catch(() => { if (active) setContent('error'); });
+    return () => { active = false; };
+  }, [id]);
+
+  if (content === 'error') return <p role="alert">{t('overview.contentError')}</p>;
+  if (content === undefined) return <p role="status">{t('overview.loading')}</p>;
+  if (!content?.title && !content?.body) return <p className="text-muted">{t('overview.noContent')}</p>;
+  return (
+    <section className="delivery-content">
+      {content.title && <h3 className="font-semibold">{content.title}</h3>}
+      {content.body && <p>{content.body}</p>}
+    </section>
+  );
+}
+
 interface Props {
   config: AppConfig;
   navigate: (id: string) => void;
@@ -295,10 +322,11 @@ export default function Overview({ config, navigate, showTest, setShowTest, flus
         <Dialog title={t('overview.details')} close={() => setSelected(undefined)}>
           <h2>{t('overview.details')}</h2>
           <p className="note">
-            {source(selected.source)} · {title(selected)} · {duration(selected.duration)}
+            {source(selected.source)} · {title(selected)} · {selected.origin.toUpperCase()}
             <br />
-            {new Date(selected.at).toLocaleString(i18n.language)}
+            {new Date(selected.at).toLocaleString(i18n.language)} · {t('overview.elapsed')} {duration(selected.duration)}
           </p>
+          <NotificationContent key={selected.id} id={selected.id} />
           {selected.results.map((r, i) => (
             <div className="setting-row" key={i}>
               <ChannelIcon channel={r.channel} />

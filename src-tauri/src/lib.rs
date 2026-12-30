@@ -372,6 +372,15 @@ async fn desktop_hook_preview(
 }
 
 #[tauri::command]
+async fn desktop_notification_content(
+    window: tauri::WebviewWindow,
+    service: tauri::State<'_, DesktopService>,
+    id: i64,
+) -> Result<Option<Value>> {
+    run_blocking(window, service, move |service| service.notification_content(id)).await
+}
+
+#[tauri::command]
 async fn desktop_notification_history(
     window: tauri::WebviewWindow,
     service: tauri::State<'_, DesktopService>,
@@ -471,6 +480,7 @@ pub fn run() {
             desktop_hook_action,
             desktop_hook_preview,
             desktop_notification_history,
+            desktop_notification_content,
             desktop_watch_start,
             desktop_watch_stop,
             desktop_notification_test,

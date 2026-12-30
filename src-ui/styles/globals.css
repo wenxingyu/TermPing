@@ -747,6 +747,19 @@ dialog .panel-head {
   margin: 14px 0;
   overflow-wrap: anywhere;
 }
+.delivery-content {
+  margin-block: 16px;
+  user-select: text;
+  -webkit-user-select: text;
+  overflow-wrap: anywhere;
+}
+.delivery-content p {
+  margin-top: 6px;
+  white-space: pre-wrap;
+  line-height: 1.65;
+  max-height: 34vh;
+  overflow-y: auto;
+}
 .actions {
   justify-content: end;
   margin-top: 16px;
@@ -794,6 +807,19 @@ dialog .panel-head {
   }
   .search input[type='search'] {
     width: 188px;
+  }
+}
+/* Leave room for the network page and WebKitGTK's taller form controls. */
+@media (max-height: 910px) {
+  .nav-item {
+    height: 39px;
+    margin-block: 2px;
+  }
+  .nav-group {
+    margin-block: 8px 4px;
+  }
+  .nav-guide {
+    padding-block: 10px;
   }
 }
 @media (max-height: 820px) {

@@ -597,6 +597,11 @@ impl DesktopService {
         Ok(())
     }
 
+    pub fn notification_content(&self, id: i64) -> Result<Option<Value>> {
+        notify_daemon::history::content(&self.0.paths.data_dir.join("daemon"), id)
+            .map_err(DesktopError::io)
+    }
+
     pub fn notification_history(&self) -> Result<Vec<Value>> {
         notify_daemon::history::recent(&self.0.paths.data_dir.join("daemon"))
             .map_err(DesktopError::io)

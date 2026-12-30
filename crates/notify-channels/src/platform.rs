@@ -20,7 +20,6 @@ mod card;
 #[cfg(target_os = "linux")]
 mod linux;
 pub(super) use card::desktop_titles;
-#[cfg(any(windows, target_os = "linux", test))]
 pub(super) use card::DesktopCard;
 #[cfg(target_os = "linux")]
 pub use linux::run_linux_popup;

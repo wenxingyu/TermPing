@@ -284,7 +284,7 @@ pub fn deliver_note(
     })?
     .wait()?;
     // History is best effort. A recording error must never trigger a second delivery.
-    let _ = history::record(&profile.root(), note, &report);
+    let _ = history::record(&profile.root(), note, &report, &profile.settings);
     Ok(report)
 }
 
@@ -370,7 +370,7 @@ pub fn test_job(source: &str, title: String) -> Job {
 mod tests {
     use super::*;
 
-    fn profile(root: &Path) -> Profile {
+    pub(super) fn profile(root: &Path) -> Profile {
         let env = Environment::default();
         let paths = Paths::resolve(
             root.to_path_buf(),

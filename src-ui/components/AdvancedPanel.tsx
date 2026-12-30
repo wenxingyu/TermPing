@@ -35,6 +35,22 @@ export default function AdvancedPanel({
   return (
     <Panel title={t('section.advanced.title')} subtitle={t('section.advanced.sub')}>
       <div className="preferences space-y-4">
+        <div className="surface-card-soft p-4 space-y-2">
+          <label className="flex items-start gap-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={config.ui.saveNotificationContent !== false}
+              onChange={(event) => {
+                const enabled = event.target.checked;
+                onUpdate((c) => ({ ...c, ui: { ...c.ui, saveNotificationContent: enabled } }));
+              }}
+              className={checkboxClass}
+            />
+            <span className="text-sm leading-relaxed">{t('advanced.saveContent')}</span>
+          </label>
+          <p className="pl-[30px] text-xs text-muted leading-relaxed">{t('advanced.saveContentHint')}</p>
+        </div>
+
         {/* Feishu card format */}
         <div className="surface-card-soft p-4">
           <label className="flex items-start gap-3 cursor-pointer">

@@ -172,7 +172,6 @@ impl DesktopCard {
         }
     }
 
-    #[cfg(any(windows, target_os = "linux", test))]
     pub(crate) fn for_popup(note: &Notification, settings: &Settings) -> Self {
         let mut card = Self::with_result(
             note,
@@ -310,7 +309,6 @@ impl DesktopCard {
     }
 }
 
-#[cfg(any(windows, target_os = "linux", test))]
 fn permission_preview(value: &str) -> String {
     static PERMISSION: OnceLock<Regex> = OnceLock::new();
     let pattern = PERMISSION.get_or_init(|| Regex::new(
@@ -330,7 +328,6 @@ fn permission_preview(value: &str) -> String {
     }
 }
 
-#[cfg(any(windows, target_os = "linux", test))]
 fn popup_preview(value: &str) -> String {
     let plain = plain_reply(value);
     let lines = plain

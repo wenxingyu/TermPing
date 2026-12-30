@@ -193,6 +193,8 @@ function fixture({ initial, scenario }) {
         return { ok: true, output: 'Fixture Hook success' };
       case 'desktop_watch_start': return applyWatch(true);
       case 'desktop_watch_stop': return applyWatch(false);
+      case 'desktop_notification_content': return args.id === 3
+        ? { title: 'Build report', body: 'Line one\nLine two <script>literal</script>' } : null;
       case 'desktop_notification_history': return Array.from({ length: scenario.update === 'offline' ? 91 : 18 }, (_, id) => ({
         id, at: now - id * 2670000, duration: (id+1)*74000, test: false, origin: id%3 ? 'hook' : 'watch',
         kind: id === 2 ? 'confirm' : 'complete', source: ['claude','codex','gemini','opencode'][id%4],
@@ -471,6 +473,7 @@ async function checkLinuxDialogs(browser, url) {
   try {
     page.setDefaultTimeout(6000);
     await page.locator('#quick-start-title').waitFor();
+    assert(await page.locator('.sidebar-shell').evaluate(el => el.scrollHeight <= el.clientHeight));
     await navigate(page, 'notifications');
     const trigger = page.locator('.channel-grid .surface-card').filter({ hasText: 'Gotify' }).locator('.link');
     const modal = page.getByRole('dialog', { name: 'Gotify' });
@@ -534,9 +537,15 @@ async function behavior(browser, url) {
   await page.getByText('[watch] recovered', { exact: false }).waitFor();
   actions.push('watch stopped, unavailable and recovered via desktop event');
   await navigate(page, 'overview');
+  assert(await page.locator('.sidebar-shell').evaluate(el => el.scrollHeight <= el.clientHeight));
+  await page.locator('tbody tr').first().click();
+  await page.getByText('No content was saved for this notification.').waitFor();
+  await page.keyboard.press('Escape');
   await page.locator('.toolbar select').selectOption('failed');
   await page.locator('tbody tr').click();
   await page.getByText('Rejected', {exact:true}).waitFor();
+  await page.getByText('Build report', { exact: true }).waitFor();
+  assert.equal(await page.locator('.delivery-content p').textContent(), 'Line one\nLine two <script>literal</script>');
   await page.keyboard.press('Escape');
   await page.locator('.toolbar .primary').click();
   await page.locator('#notification-test').scrollIntoViewIfNeeded();

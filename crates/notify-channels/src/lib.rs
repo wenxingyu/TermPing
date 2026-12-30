@@ -15,6 +15,17 @@ use std::{
     time::Duration,
 };
 
+/// Reuse the desktop heading without limiting the reply to a popup preview.
+pub fn history_content(note: &Notification, settings: &Settings) -> (String, String) {
+    let card = platform::DesktopCard::for_popup(note, settings);
+    let body = note.task.output.trim();
+    let body = if body.is_empty() { &card.result } else { body };
+    (
+        truncate(&card.heading, 512, "…"),
+        truncate(body, 16384, "…"),
+    )
+}
+
 pub use network::telegram_check;
 pub use notify_summary::summary;
 #[cfg(target_os = "linux")]

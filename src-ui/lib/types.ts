@@ -33,6 +33,7 @@ export interface AppConfig {
     updateProxyUrl?: string;
     autoCheckUpdates?: boolean;
     autoDownloadUpdates?: boolean;
+    saveNotificationContent?: boolean;
     watchLogRetentionDays: number;
     autoFocusOnNotify: boolean;
     forceMaximizeOnFocus: boolean;
