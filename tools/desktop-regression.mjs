@@ -200,6 +200,7 @@ function fixture({ initial, scenario }) {
         kind: id === 2 ? 'confirm' : 'complete', source: ['claude','codex','gemini','opencode'][id%4],
         results: [{ channel: 'desktop', ok: true, stage: 'sent' }, { channel: 'webhook', ok: id!==3, stage: id===3?'rejected':'confirmed' }],
       }));
+      case 'desktop_sound_test': return args.preview ? 'played' : 'speechFallback';
       case 'desktop_notification_test': return { output: 'OK webhook', nativeDesktop: null };
       case 'desktop_summary_test': return [summary, null];
       case 'desktop_telegram_check': return { ok: true };
@@ -475,6 +476,20 @@ async function checkLinuxDialogs(browser, url) {
     await page.locator('#quick-start-title').waitFor();
     assert(await page.locator('.sidebar-shell').evaluate(el => el.scrollHeight <= el.clientHeight));
     await navigate(page, 'notifications');
+    const sound = page.locator('.channel-grid .surface-card').filter({ hasText: 'Sound' }).locator('.link');
+    await page.evaluate(() => { window.__desktopFixture.upcoming.desktop_sound_test = new Promise(() => {}); });
+    for (const action of ['Preview', 'Play test']) {
+      await sound.click();
+      await page.getByRole('button', { name: action, exact: true }).click();
+      await page.getByText('Playing…', { exact: true }).waitFor();
+      await page.waitForFunction(n => window.__desktopFixture.calls.filter(
+        ({ command }) => command === 'desktop_sound_test').length === n, action === 'Preview' ? 1 : 2);
+      assert(await page.getByRole('button', { name: 'Play test', exact: true }).isDisabled());
+      await page.locator('dialog .dialog-close').click();
+      await page.locator('dialog').waitFor({ state: 'detached' });
+      assert(!await page.locator('#root').evaluate(el => el.inert));
+    }
+    await page.evaluate(() => { delete window.__desktopFixture.upcoming.desktop_sound_test; });
     const trigger = page.locator('.channel-grid .surface-card').filter({ hasText: 'Gotify' }).locator('.link');
     const modal = page.getByRole('dialog', { name: 'Gotify' });
     for (const action of ['close', 'cancel', 'escape', 'save', 'close']) {
@@ -568,9 +583,17 @@ async function behavior(browser, url) {
   await page.getByLabel('Use custom sound').uncheck();
   await page.getByLabel('Built-in tone').selectOption('drop');
   await page.waitForFunction(() => window.__desktopFixture.snapshot().config.channels.sound.tone === 'drop');
-  await page.locator('dialog audio').evaluate((audio) => { audio.muted = true; });
+  assert.equal(await page.locator('dialog audio').count(), 0);
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
-  await page.waitForFunction(() => document.querySelector('dialog audio').currentTime > 0);
+  await page.getByText('Playback finished.', { exact: true }).waitFor();
+  assert(await page.evaluate(() => window.__desktopFixture.calls.some(({ command, args }) =>
+    command === 'desktop_sound_test' && args.preview === 'drop')));
+  const countTests = () => page.evaluate(() => window.__desktopFixture.calls.filter(
+    ({ command }) => command === 'desktop_notification_test').length);
+  const beforeTest = await countTests();
+  await page.getByRole('button', { name: 'Play test', exact: true }).click();
+  await page.getByText('Speech was unavailable. Played the chime instead.').waitFor();
+  assert.equal(await countTests(), beforeTest);
   await page.keyboard.press('Escape');
   actions.push('select and preview built-in chime');
   await page.locator('nav').getByRole('button').first().focus();

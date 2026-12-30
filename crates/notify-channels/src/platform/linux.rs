@@ -12,6 +12,7 @@ use std::{
     time::Duration,
 };
 
+pub(crate) mod audio;
 mod display;
 mod surface;
 mod window;

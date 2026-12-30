@@ -607,6 +607,11 @@ impl DesktopService {
             .map_err(DesktopError::io)
     }
 
+    pub fn sound_test(&self, preview: Option<&str>) -> notify_channels::SoundStatus {
+        let profile = self.profile();
+        notify_channels::test_sound(&profile.settings, &profile.env, preview)
+    }
+
     pub fn notification_test(&self, request: NotifyTest) -> Result<TestResult> {
         if request.title.len() > 4096
             || !request.duration_minutes.is_finite()

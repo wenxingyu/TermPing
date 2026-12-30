@@ -28,7 +28,11 @@ For watching existing session files, use `termping watch --sources codex`. To en
 
 ## Sounds and Linux desktop cards
 
-Preview Glass (default) or Droplet in the sound channel settings. Set `channels.sound.tone` to `glass` or `drop`. Disable speech for a chime alone. Custom WAV files take priority. Linux WAV playback uses `paplay`.
+In Chinese, Claude and Codex completion and confirmation alerts default to four built-in Xiaohe recordings. Each includes a closing chord and plays offline without an API key. English, other tools, failures and fallback playback use system speech. See [audio credits](crates/notify-channels/sounds/README.md).
+
+Custom WAV files take priority. Disable speech for a chime alone. Set `channels.sound.tone` to `glass` (default) or `drop`. In sound settings, Preview plays the selected chime and Play test simulates a Claude completion using the current settings. Neither sends notifications to other channels.
+
+On Linux, built-in recordings and chimes use PulseAudio or the PipeWire PulseAudio service first. Custom WAVs and fallback playback use paplay, pw-play or aplay (full volume only). System speech uses spd-say.
 
 On X11 or XWayland, TermPing uses a built-in Rust window to display a card with the same source icons, status colors and layout as Windows. Cards stay open by default. Adjust the timeout for each event in Advanced settings. With workspace focus enabled, hooks prefer the originating window ID, then match the launching process and project folder. File watchers use the folder in the window title. Click the card body or Return to workspace to activate the selected window. Tied candidates leave the button set to Dismiss. This does not select individual terminal tabs. Click × to dismiss without switching. Native Wayland windows may be inaccessible.
 

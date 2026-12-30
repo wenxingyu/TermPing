@@ -28,7 +28,11 @@ termping hooks install --target codex
 
 ## 提示音和 Linux 桌面卡片
 
-在「通知通道 → 声音」可试听「琉璃」（默认）和「水滴」。对应的 `channels.sound.tone` 为 `glass` 或 `drop`。关闭语音播报可只播放提示音，自定义 WAV 优先。Linux 播放 WAV 需要 `paplay`。
+中文界面默认用内置的小何语音播报 Claude 和 Codex 的「已完成」与「需要确认」。四条录音均含和弦尾音，离线播放，无需 API Key。英文界面、其他来源、失败提醒或录音无法播放时使用系统语音。详见[音频来源](crates/notify-channels/sounds/README.md)。
+
+在「通知通道 → 声音」中，自定义 WAV 优先。关闭语音播报后可只播放「琉璃」（默认）或「水滴」，对应的 `channels.sound.tone` 为 `glass` 或 `drop`。「试听」只播放选中的提示音，「播放测试」按当前设置模拟 Claude 完成提醒。两者均不触发其他通知通道。
+
+Linux 内置语音和提示音优先使用 PulseAudio 或 PipeWire 的 PulseAudio 兼容服务。自定义 WAV 和备用播放使用 paplay、pw-play 或 aplay（仅音量 100%）。系统语音使用 spd-say。
 
 Linux 在 X11 或 XWayland 下使用内置 Rust 卡片，沿用 Windows 的来源图标、状态色和布局。卡片默认保持显示，可在高级设置中按事件调整停留时间。开启「点击通知切回工作界面」后，Hook 通知优先按来源窗口 ID 定位，再匹配启动任务的进程及项目目录名。仅监听文件时，按项目目录名匹配窗口标题。找到唯一目标后，点击卡片正文或「返回工作区」可尝试切回该窗口，无法区分多个候选时显示「知道了」。此功能不切换终端内的标签页。点击右上角的 × 可直接关闭卡片。原生 Wayland 窗口可能无法被激活。
 

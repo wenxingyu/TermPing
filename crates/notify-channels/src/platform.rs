@@ -1,10 +1,8 @@
 use super::{Outcome, Stage};
 use notify_config::{Environment, Settings};
-use notify_types::Notification;
-#[cfg(any(not(windows), test))]
-use notify_types::NotificationKind;
 #[cfg(test)]
 use notify_types::Origin;
+use notify_types::{Notification, NotificationKind};
 #[cfg(any(not(windows), test))]
 use std::path::PathBuf;
 use std::{path::Path, time::Duration};
@@ -24,7 +22,7 @@ mod x11_workspace;
 pub(super) use card::desktop_titles;
 pub(super) use card::DesktopCard;
 #[cfg(target_os = "linux")]
-pub use linux::run_linux_popup;
+pub use linux::{audio::run_linux_chime, run_linux_popup};
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
@@ -79,7 +77,7 @@ pub(super) fn send(
 ) -> Outcome {
     let result = match channel {
         "desktop" => desktop(settings, env, note, bridge),
-        "sound" => sound(settings, env, &note.task.title),
+        "sound" => sound(settings, env, Some(note), None).map(|_| ()),
         _ => Err(Problem::Unavailable),
     };
     match result {
@@ -252,11 +250,47 @@ fn toast_xml(title: &str, body: &str) -> String {
     format!("<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual><audio silent=\"true\"/></toast>", escape(title), escape(body))
 }
 
-fn sound(settings: &Settings, env: &Environment, title: &str) -> Result<(), Problem> {
+#[derive(serde::Serialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum SoundStatus {
+    Played,
+    Muted,
+    SpeechFallback,
+    SpeechOnly,
+    CustomFailed,
+    Timeout,
+    Unavailable,
+    Failed,
+}
+
+/// Test only the local sound channel, independent of delivery policy and history.
+pub fn test_sound(settings: &Settings, env: &Environment, preview: Option<&str>) -> SoundStatus {
+    let config = settings.sound();
+    if preview.is_none() && config.use_custom && config.custom_path.is_none() {
+        return SoundStatus::CustomFailed;
+    }
+    match sound(settings, env, None, preview) {
+        Ok(status) => status,
+        Err(Problem::Timeout) => SoundStatus::Timeout,
+        Err(_) if preview.is_none() && config.use_custom => SoundStatus::CustomFailed,
+        Err(Problem::Unavailable) => SoundStatus::Unavailable,
+        Err(_) => SoundStatus::Failed,
+    }
+}
+
+fn sound(
+    settings: &Settings,
+    env: &Environment,
+    note: Option<&Notification>,
+    preview: Option<&str>,
+) -> Result<SoundStatus, Problem> {
     let sound = settings.sound();
     let volume = sound.volume.unwrap_or(100.0).clamp(0.0, 100.0) as u32;
     if volume == 0 {
-        return Ok(());
+        return Ok(SoundStatus::Muted);
+    }
+    if let Some(tone) = preview {
+        return chime(env, Some(tone), volume, false).map(|_| SoundStatus::Played);
     }
     let fallback = sound.fallback_beep;
     let custom = sound
@@ -269,11 +303,28 @@ fn sound(settings: &Settings, env: &Environment, title: &str) -> Result<(), Prob
         if result.is_err() && fallback {
             let _ = chime(env, sound.tone.as_deref(), volume, fallback);
         }
-        return result;
+        return result.map(|_| SoundStatus::Played);
     }
     if !sound.tts {
-        return chime(env, sound.tone.as_deref(), volume, fallback);
+        return chime(env, sound.tone.as_deref(), volume, fallback).map(|_| SoundStatus::Played);
     }
+    let english = settings.ui().english();
+    // The settings test uses the same routing as a Claude completion.
+    let (source, kind) = note
+        .map(|n| (n.source.as_str(), n.kind))
+        .unwrap_or(("claude", NotificationKind::Complete));
+    if let Some(clip) = recorded_voice(source, kind, english) {
+        // The recording already includes the ending chord. Only fall through
+        // to system speech if the local audio player could not play the clip.
+        if play_embedded(env, clip, volume).is_ok() {
+            return Ok(SoundStatus::Played);
+        }
+    }
+    let title = note.map(|n| n.task.title.as_str()).unwrap_or(if english {
+        "Sound test"
+    } else {
+        "提示音测试"
+    });
     let title: String = title.chars().take(200).collect();
     #[cfg(windows)]
     let result = windows::speak(&title, volume, timeout);
@@ -286,19 +337,46 @@ fn sound(settings: &Settings, env: &Environment, title: &str) -> Result<(), Prob
         )), timeout)
     } else {
         run(
-            Command::new("spd-say").args([
+            audio_tool("spd-say").args([
                 "--wait",
                 &format!("--volume={}", volume as i32 - 100),
                 "--",
                 &title,
             ]),
-            timeout,
+            Duration::from_secs(4),
         )
     };
-    if result.is_ok() || fallback {
-        let _ = chime(env, sound.tone.as_deref(), volume, fallback);
+    if result.is_err() && !fallback {
+        return result.map(|_| SoundStatus::Played);
     }
-    result
+    let tone = chime(env, sound.tone.as_deref(), volume, fallback);
+    if cfg!(target_os = "linux") && !wsl(env) {
+        return speech_result(result, tone);
+    }
+    result.map(|_| SoundStatus::Played)
+}
+
+fn speech_result(
+    speech: Result<(), Problem>,
+    tone: Result<(), Problem>,
+) -> Result<SoundStatus, Problem> {
+    match (speech, tone) {
+        (Ok(()), Ok(())) => Ok(SoundStatus::Played),
+        (Ok(()), Err(_)) => Ok(SoundStatus::SpeechOnly),
+        (Err(_), Ok(())) => Ok(SoundStatus::SpeechFallback),
+        (Err(_), Err(problem)) => Err(problem),
+    }
+}
+
+#[cfg(not(windows))]
+fn audio_tool(name: &str) -> Command {
+    let mut cmd = Command::new(name);
+    // System players need their own libraries, not AppImage's WebKit/GTK stack.
+    if std::env::var_os("APPIMAGE").is_some() {
+        cmd.env_remove("LD_LIBRARY_PATH")
+            .env_remove("GIO_MODULE_DIR");
+    }
+    cmd
 }
 
 fn play_file(
@@ -341,13 +419,54 @@ try {{
             );
             return run(&mut powershell(env, &script), timeout);
         }
-        run(
-            Command::new("paplay")
-                .arg(format!("--volume={}", u64::from(volume) * 65536 / 100))
-                .arg("--")
-                .arg(path),
-            timeout,
-        )
+        let deadline = Instant::now() + timeout;
+        let mut error = Problem::Unavailable;
+        for tool in ["paplay", "pw-play", "aplay"] {
+            let mut cmd = audio_tool(tool);
+            match tool {
+                "paplay" => cmd.arg(format!("--volume={}", u64::from(volume) * 65536 / 100)),
+                "pw-play" => cmd.arg(format!("--volume={:.2}", f64::from(volume) / 100.0)),
+                // aplay has no per-stream volume control.
+                _ if volume < 100 => continue,
+                _ => cmd.arg("-q"),
+            };
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(Problem::Timeout);
+            }
+            match run(cmd.arg("--").arg(path), remaining) {
+                Ok(()) => return Ok(()),
+                Err(Problem::Unavailable) => (),
+                Err(Problem::Timeout) => return Err(Problem::Timeout),
+                Err(_) => error = Problem::Failed,
+            }
+        }
+        Err(error)
+    }
+}
+
+fn recorded_voice(source: &str, kind: NotificationKind, english: bool) -> Option<&'static str> {
+    if english {
+        return None;
+    }
+    match (source, kind) {
+        ("claude", NotificationKind::Complete) => Some("claude-done"),
+        ("claude", NotificationKind::Confirm) => Some("claude-confirm"),
+        ("codex", NotificationKind::Complete) => Some("codex-done"),
+        ("codex", NotificationKind::Confirm) => Some("codex-confirm"),
+        _ => None,
+    }
+}
+
+fn embedded_wav(name: &str) -> Option<&'static [u8]> {
+    match name {
+        "glass" => Some(include_bytes!("../sounds/glass.wav")),
+        "drop" => Some(include_bytes!("../sounds/drop.wav")),
+        "claude-done" => Some(include_bytes!("../sounds/claude-done.wav")),
+        "claude-confirm" => Some(include_bytes!("../sounds/claude-confirm.wav")),
+        "codex-done" => Some(include_bytes!("../sounds/codex-done.wav")),
+        "codex-confirm" => Some(include_bytes!("../sounds/codex-confirm.wav")),
+        _ => None,
     }
 }
 
@@ -357,26 +476,39 @@ fn chime(
     volume: u32,
     fallback: bool,
 ) -> Result<(), Problem> {
-    use std::io::Write;
-    let bytes: &[u8] = match tone {
-        Some("drop") => include_bytes!("../sounds/drop.wav"),
-        _ => include_bytes!("../sounds/glass.wav"),
+    let name = if tone == Some("drop") {
+        "drop"
+    } else {
+        "glass"
     };
-    let play = || {
-        let mut builder = tempfile::Builder::new();
-        builder.suffix(".wav");
-        // WSL plays through the Windows media player, which needs a mounted drive.
-        let mut file = if wsl(env) {
-            builder.tempfile_in("/mnt/c/Windows/Temp")
+    play_embedded(env, name, volume).or_else(|error| {
+        if fallback {
+            beep(env).map_err(|_| error)
         } else {
-            builder.tempfile()
+            Err(error)
         }
-        .map_err(|_| Problem::Failed)?;
-        file.write_all(bytes).map_err(|_| Problem::Failed)?;
-        let path = file.into_temp_path();
-        play_file(env, &path, volume, Duration::from_secs(5))
-    };
-    play().or_else(|error| if fallback { beep(env) } else { Err(error) })
+    })
+}
+
+fn play_embedded(env: &Environment, name: &str, volume: u32) -> Result<(), Problem> {
+    use std::io::Write;
+    let bytes = embedded_wav(name).ok_or(Problem::Unavailable)?;
+    #[cfg(target_os = "linux")]
+    if !wsl(env) && linux::audio::play(name, volume).is_ok() {
+        return Ok(());
+    }
+    let mut builder = tempfile::Builder::new();
+    builder.suffix(".wav");
+    // WSL plays through the Windows media player, which needs a mounted drive.
+    let mut file = if wsl(env) {
+        builder.tempfile_in("/mnt/c/Windows/Temp")
+    } else {
+        builder.tempfile()
+    }
+    .map_err(|_| Problem::Failed)?;
+    file.write_all(bytes).map_err(|_| Problem::Failed)?;
+    let path = file.into_temp_path();
+    play_file(env, &path, volume, Duration::from_secs(5))
 }
 
 fn beep(env: &Environment) -> Result<(), Problem> {
@@ -397,7 +529,7 @@ fn beep(env: &Environment) -> Result<(), Problem> {
             run(&mut powershell(env, "[Console]::Beep(800, 350)"), timeout)
         } else {
             run(
-                Command::new("canberra-gtk-play").args(["-i", "bell"]),
+                audio_tool("canberra-gtk-play").args(["-i", "bell"]),
                 timeout,
             )
         }
@@ -444,6 +576,71 @@ pub(super) fn card_theme(cfg: &Settings, env: &Environment) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn report_linux_speech_and_chime_independently() {
+        assert!(matches!(
+            speech_result(Err(Problem::Timeout), Ok(())),
+            Ok(SoundStatus::SpeechFallback)
+        ));
+        assert!(matches!(
+            speech_result(Ok(()), Err(Problem::Failed)),
+            Ok(SoundStatus::SpeechOnly)
+        ));
+        assert!(matches!(
+            speech_result(Err(Problem::Unavailable), Err(Problem::Timeout)),
+            Err(Problem::Timeout)
+        ));
+    }
+
+    #[test]
+    fn chinese_recordings_match_the_source_and_event() {
+        use NotificationKind::{Complete, Confirm, Error};
+        let mut chord = None;
+        for (source, kind, name) in [
+            ("claude", Complete, "claude-done"),
+            ("codex", Complete, "codex-done"),
+            ("claude", Confirm, "claude-confirm"),
+            ("codex", Confirm, "codex-confirm"),
+        ] {
+            assert_eq!(recorded_voice(source, kind, false), Some(name));
+            assert_eq!(recorded_voice(source, kind, true), None);
+            let wav = embedded_wav(name).unwrap();
+            // Preserve the 260 ms startup buffer and the same pre-mixed chord.
+            let pcm = &wav[44..];
+            assert!(pcm[..260 * 48].iter().all(|&byte| byte == 0));
+            let tail = &pcm[pcm.len() - 720 * 48..];
+            assert!(tail.iter().any(|&byte| byte != 0));
+            assert_eq!(*chord.get_or_insert(tail), tail);
+        }
+        for (source, kind) in [
+            ("claude", Error),
+            ("codex", Error),
+            ("gemini", Complete),
+            ("other", Confirm),
+        ] {
+            assert_eq!(recorded_voice(source, kind, false), None);
+        }
+        assert!(embedded_wav("unknown").is_none());
+    }
+
+    #[test]
+    fn embedded_sounds_match_native_linux_format() {
+        for name in [
+            "glass",
+            "drop",
+            "claude-done",
+            "codex-done",
+            "claude-confirm",
+            "codex-confirm",
+        ] {
+            let wav = embedded_wav(name).unwrap();
+            assert_eq!(&wav[8..24], b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+            assert_eq!(&wav[24..28], &24000u32.to_le_bytes());
+            assert_eq!(&wav[34..40], b"\x10\0data");
+            assert_eq!(&wav[40..44], &((wav.len() - 44) as u32).to_le_bytes());
+        }
+    }
 
     #[test]
     fn toast_xml_escapes_user_content_and_keeps_desktop_sound_independent() {

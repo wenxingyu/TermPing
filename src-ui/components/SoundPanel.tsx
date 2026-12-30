@@ -1,10 +1,7 @@
-import { useRef } from 'react';
-import glass from '../../crates/notify-channels/sounds/glass.wav';
-import drop from '../../crates/notify-channels/sounds/drop.wav';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AppConfig } from '@/lib/types';
-import { notifyTest } from '@/lib/desktop';
-import { sendNativeDesktopNotification } from '@/lib/native-notification';
+import { desktopInvoke, DesktopError, withDeadline } from '@/lib/desktop';
 import Panel from './ui/Panel';
 
 interface Props {
@@ -17,7 +14,29 @@ export default function SoundPanel({ config, onUpdate, onFlush }: Props) {
   const { t } = useTranslation();
   const sound = config.channels.sound;
   const tone = sound.tone === 'drop' ? 'drop' : 'glass';
-  const preview = useRef<HTMLAudioElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('');
+  async function play(preview: boolean) {
+    if (busy) return;
+    setBusy(true);
+    setStatus('playing');
+    try {
+      if (!preview && !await withDeadline(onFlush(), 5000)) {
+        setStatus('saveFailed');
+        return;
+      }
+      const result = await withDeadline(
+        desktopInvoke<string>('desktop_sound_test', { preview: preview ? tone : null }),
+        preview ? 10000 : 26000,
+      );
+      setStatus(result);
+    } catch (error) {
+      setStatus(error instanceof DesktopError && error.code === 'TIMEOUT' ? 'timeout' : 'failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const checkboxClass = 'check-toggle mt-0.5';
 
   return (
@@ -62,16 +81,11 @@ export default function SoundPanel({ config, onUpdate, onFlush }: Props) {
                 <option value="drop">{t('advanced.drop')}</option>
               </select>
             </label>
-            <audio ref={preview} src={tone === 'drop' ? drop : glass} preload="none" />
             <button
               type="button"
-              className="text-sm text-accent cursor-pointer"
-              onClick={() => {
-                const player = preview.current!;
-                player.volume = Math.max(0, Math.min(1, (sound.volume ?? 100) / 100));
-                player.currentTime = 0;
-                void player.play().catch(console.error);
-              }}
+              className="text-sm text-accent cursor-pointer disabled:opacity-50"
+              disabled={busy}
+              onClick={() => void play(true)}
             >
               {t('advanced.previewTone')}
             </button>
@@ -125,20 +139,19 @@ export default function SoundPanel({ config, onUpdate, onFlush }: Props) {
         {/* Test Button */}
         <div className="flex items-center gap-2.5 pt-1">
           <button
-            onClick={async () => {
-              try {
-                if (!await onFlush()) return;
-                const result = await notifyTest('claude', 'Sound test', 0);
-                if (result.nativeDesktop) await sendNativeDesktopNotification(result.nativeDesktop);
-              } catch (error) {
-                console.error('Sound test failed:', error);
-              }
-            }}
+            type="button"
+            disabled={busy}
+            onClick={() => void play(false)}
             className="px-3 py-2 rounded-xl border border-white/[0.14] bg-gradient-to-br from-accent to-accent2 text-white text-sm cursor-pointer"
           >
             {t('btn.soundTest')}
           </button>
         </div>
+        {status && (
+          <p role="status" className="text-xs leading-relaxed text-muted">
+            {t('soundStatus.' + status)}
+          </p>
+        )}
       </div>
     </Panel>
   );

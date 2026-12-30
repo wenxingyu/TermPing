@@ -29,9 +29,10 @@ pub fn history_content(note: &Notification, settings: &Settings) -> (String, Str
 pub use network::telegram_check;
 pub use notify_summary::summary;
 #[cfg(target_os = "linux")]
-pub use platform::run_linux_popup;
+pub use platform::{run_linux_chime, run_linux_popup};
 #[cfg(windows)]
 pub use platform::{run_windows_popup, sync_popup_theme};
+pub use platform::{test_sound, SoundStatus};
 
 #[derive(Debug, Serialize)]
 pub struct Delivery {

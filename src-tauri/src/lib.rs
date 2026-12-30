@@ -377,7 +377,10 @@ async fn desktop_notification_content(
     service: tauri::State<'_, DesktopService>,
     id: i64,
 ) -> Result<Option<Value>> {
-    run_blocking(window, service, move |service| service.notification_content(id)).await
+    run_blocking(window, service, move |service| {
+        service.notification_content(id)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -403,6 +406,18 @@ async fn desktop_watch_stop(
     service: tauri::State<'_, DesktopService>,
 ) -> Result<WatchUpdate> {
     run_blocking(window, service, |service| Ok(service.watch_stop())).await
+}
+
+#[tauri::command]
+async fn desktop_sound_test(
+    window: tauri::WebviewWindow,
+    service: tauri::State<'_, DesktopService>,
+    preview: Option<String>,
+) -> Result<notify_channels::SoundStatus> {
+    run_blocking(window, service, move |service| {
+        Ok(service.sound_test(preview.as_deref()))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -483,6 +498,7 @@ pub fn run() {
             desktop_notification_content,
             desktop_watch_start,
             desktop_watch_stop,
+            desktop_sound_test,
             desktop_notification_test,
             desktop_telegram_check,
             desktop_summary_test,

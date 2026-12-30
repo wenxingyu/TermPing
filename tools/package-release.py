@@ -210,6 +210,7 @@ def notices(path, inventory, *, linux):
                     written.add(target)
         for name in ["LICENSE", "deepseek-LICENSE", "README.md"]:
             archive.write(ROOT / "src-ui/assets/sources" / name, f"assets/sources/{name}")
+        archive.write(ROOT / "crates/notify-channels/sounds/README.md", "assets/sounds/README.md")
         if linux:
             for name in ["OFL.txt", "README.md"]:
                 archive.write(ROOT / "crates/notify-channels/fonts" / name, f"assets/fonts/{name}")

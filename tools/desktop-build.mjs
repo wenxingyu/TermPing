@@ -66,5 +66,6 @@ if (action === 'portable') {
     copyFileSync(path.join(build, name), path.join(output, name));
   }
   copyFileSync(path.join(root, 'LICENSE'), path.join(output, 'LICENSE'));
+  copyFileSync(path.join(root, 'crates/notify-channels/sounds/README.md'), path.join(output, 'AUDIO-CREDITS.md'));
   console.log(`Desktop binaries: ${output}`);
 }
