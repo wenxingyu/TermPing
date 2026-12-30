@@ -30,7 +30,7 @@ For watching existing session files, use `termping watch --sources codex`. To en
 
 Preview Glass (default) or Droplet in the sound channel settings. Set `channels.sound.tone` to `glass` or `drop`. Disable speech for a chime alone. Custom WAV files take priority. Linux WAV playback uses `paplay`.
 
-On X11 or XWayland, TermPing uses a built-in Rust window to display a card with the same source icons, status colors and layout as Windows. Cards stay open by default. Adjust the timeout for each event in Advanced settings. With workspace focus enabled, the button changes from Dismiss to Return to workspace when TermPing finds the originating window or a unique window matching the project folder. Click × to dismiss without switching. Native Wayland windows may be inaccessible.
+On X11 or XWayland, TermPing uses a built-in Rust window to display a card with the same source icons, status colors and layout as Windows. Cards stay open by default. Adjust the timeout for each event in Advanced settings. With workspace focus enabled, hooks prefer the originating window ID, then match the launching process and project folder. File watchers use the folder in the window title. Click the card body or Return to workspace to activate the selected window. Tied candidates leave the button set to Dismiss. This does not select individual terminal tabs. Click × to dismiss without switching. Native Wayland windows may be inaccessible.
 
 Linux cards embed [TermPing Sans](crates/notify-channels/fonts/README.md), a subset of Source Han Sans for common Simplified Chinese characters, English, numbers and punctuation. Characters outside the subset use installed system fonts.
 

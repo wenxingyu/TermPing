@@ -1,5 +1,7 @@
 use super::{
-    appearance, DesktopCard, Environment, Notification, NotificationKind, Problem, Settings,
+    appearance,
+    x11_workspace::{same_display, Workspace},
+    DesktopCard, Environment, Notification, NotificationKind, Problem, Settings,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -30,13 +32,6 @@ struct Notice {
     workspace: Option<Workspace>,
 }
 
-#[derive(Serialize, Deserialize)]
-struct Workspace {
-    target: Option<String>,
-    folder: Option<String>,
-    window: Option<u32>,
-}
-
 fn window_id(value: &str) -> Option<u32> {
     if let Some(hex) = value.strip_prefix("0x") {
         u32::from_str_radix(hex, 16).ok()
@@ -50,9 +45,7 @@ pub(super) fn popup(
     env: &Environment,
     note: &Notification,
 ) -> Result<(), Problem> {
-    if env.nonempty("DISPLAY").is_none() {
-        return Err(Problem::Unavailable);
-    }
+    let display = env.nonempty("DISPLAY").ok_or(Problem::Unavailable)?;
     let ui = settings.ui();
     let desktop = settings.desktop();
     let seconds = match note.kind {
@@ -71,14 +64,23 @@ pub(super) fn popup(
             .nonempty("GTK_THEME")
             .is_some_and(|s| s.to_ascii_lowercase().contains("dark")),
     };
-    let workspace = ui.auto_focus_on_notify.then(|| Workspace {
+    // The daemon's own WINDOWID may belong to an unrelated launcher.
+    let origin = note.x11_origin.as_ref();
+    let local = origin.is_none_or(|hint| same_display(&hint.display, display));
+    let workspace = (ui.auto_focus_on_notify && local).then(|| Workspace {
         target: ui.focus_target,
         folder: note
             .cwd
             .as_deref()
             .and_then(std::path::Path::file_name)
             .map(|s| s.to_string_lossy().into_owned()),
-        window: env.nonempty("WINDOWID").and_then(window_id),
+        window: match note.origin {
+            notify_types::Origin::Cli => env.nonempty("WINDOWID").and_then(window_id),
+            _ => origin.and_then(|hint| hint.window),
+        },
+        ancestors: origin
+            .map(|hint| hint.ancestors.clone())
+            .unwrap_or_default(),
     });
     launch(&Notice {
         card: DesktopCard::for_popup(note, settings),
@@ -182,6 +184,7 @@ mod tests {
                 target: None,
                 folder: None,
                 window: None,
+                ancestors: vec![],
             });
             for dpi in [96, 144, 192] {
                 let image = surface::draw(&notice, dpi, (1920, 1080), focus).unwrap();

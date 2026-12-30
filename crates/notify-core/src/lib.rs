@@ -220,6 +220,7 @@ impl Session {
                 .and_then(|at| event.timestamp.checked_sub(at));
         }
         Notification {
+            x11_origin: event.x11_origin.clone(),
             event_id: event.event_id.clone(),
             source: event.source.clone(),
             session_id: event.session_id.clone(),

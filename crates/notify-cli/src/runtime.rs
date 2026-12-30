@@ -22,6 +22,8 @@ use std::{
 };
 
 mod support;
+#[cfg(any(target_os = "linux", test))]
+mod x11_origin;
 
 #[cfg(windows)]
 use support::cmd_quote;
@@ -479,6 +481,14 @@ impl Runtime {
             return Ok(());
         }
         let event = notify_watch::core_event(normalized);
+        #[cfg(target_os = "linux")]
+        let event = {
+            let mut event = event;
+            if self.settings.ui().auto_focus_on_notify {
+                event.x11_origin = x11_origin::capture(&self.env);
+            }
+            event
+        };
         if self.settings.daemon().mode.as_deref() != Some("standalone")
             && matches!(
                 event.kind,

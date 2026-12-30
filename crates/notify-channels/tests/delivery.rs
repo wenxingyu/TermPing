@@ -46,6 +46,7 @@ impl Harness {
                 event_id: "p4-test-id".into(),
                 source: "claude".into(),
                 session_id: "test".into(),
+                x11_origin: None,
                 session_title: String::new(),
                 turn_id: Some("turn".into()),
                 cwd: Some(root.to_owned()),

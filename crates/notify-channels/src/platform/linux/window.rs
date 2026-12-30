@@ -1,3 +1,4 @@
+use super::super::x11_workspace::Candidate;
 use super::{
     appearance, display,
     surface::{self, Action, Surface},
@@ -22,30 +23,34 @@ use x11rb::{
 x11rb::atom_manager! {
     Atoms: AtomsCookie {
         _NET_WM_WINDOW_TYPE, _NET_WM_WINDOW_TYPE_NOTIFICATION,
-        _NET_ACTIVE_WINDOW, _NET_CLIENT_LIST, _NET_WM_NAME, UTF8_STRING,
+        _NET_ACTIVE_WINDOW, _NET_CLIENT_LIST, _NET_WM_NAME, _NET_WM_PID, UTF8_STRING,
         _NET_CURRENT_DESKTOP, _NET_WORKAREA,
     }
 }
 
-impl Workspace {
-    fn matches(&self, class: &str, title: &str) -> bool {
-        let class = class.to_ascii_lowercase();
-        let editor = matches!(
-            class.trim_end_matches('\0').rsplit('\0').next(),
-            Some("code" | "code-oss" | "codium" | "cursor")
-        );
-        let terminal = ["term", "konsole", "kitty", "alacritty", "tilix"]
-            .iter()
-            .any(|s| class.contains(s));
-        let target = self.target.as_deref();
-        ((editor && target != Some("terminal")) || (terminal && target != Some("vscode")))
-            && self
-                .folder
-                .as_deref()
-                .is_some_and(|s| !s.is_empty() && title.to_lowercase().contains(&s.to_lowercase()))
-    }
+fn candidate(conn: &RustConnection, atoms: &Atoms, id: Window) -> Option<Candidate> {
+    let class = conn
+        .get_property(false, id, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 256)
+        .ok()?;
+    let name = conn
+        .get_property(false, id, atoms._NET_WM_NAME, atoms.UTF8_STRING, 0, 1024)
+        .ok()?;
+    let owner = conn
+        .get_property(false, id, atoms._NET_WM_PID, AtomEnum::CARDINAL, 0, 1)
+        .ok()?;
+    let class = class.reply().ok()?;
+    let title = name.reply().ok()?;
+    let pid = owner.reply().ok().and_then(|value| value.value32()?.next());
+    Some(Candidate {
+        id,
+        class: String::from_utf8_lossy(&class.value).into_owned(),
+        title: String::from_utf8_lossy(&title.value).into_owned(),
+        pid,
+    })
+}
 
-    fn resolve(&self, conn: &RustConnection, atoms: &Atoms, root: Window) -> ResultBox<Window> {
+impl Workspace {
+    fn resolve(&self, conn: &RustConnection, atoms: &Atoms, root: Window) -> Option<Candidate> {
         let list = conn
             .get_property(
                 false,
@@ -54,36 +59,19 @@ impl Workspace {
                 AtomEnum::WINDOW,
                 0,
                 16384,
-            )?
-            .reply()?;
-        let windows: Vec<_> = list.value32().ok_or("missing client list")?.collect();
-        let origin = self
+            )
+            .ok()?
+            .reply()
+            .ok()?;
+        let windows = list.value32()?;
+        // Query the hook's window first, avoiding a desktop scan on a direct hit.
+        let direct = self
             .window
-            .filter(|&id| self.target.as_deref() != Some("vscode") && windows.contains(&id));
-        let selected = if let Some(id) = origin {
-            id
-        } else {
-            let mut found = None;
-            for id in windows {
-                let class =
-                    conn.get_property(false, id, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 256)?;
-                let title =
-                    conn.get_property(false, id, atoms._NET_WM_NAME, atoms.UTF8_STRING, 0, 1024)?;
-                if let (Ok(class), Ok(title)) = (class.reply(), title.reply()) {
-                    if self.matches(
-                        &String::from_utf8_lossy(&class.value),
-                        &String::from_utf8_lossy(&title.value),
-                    ) {
-                        if found.is_some() {
-                            return Err("ambiguous workspace".into());
-                        }
-                        found = Some(id);
-                    }
-                }
-            }
-            found.ok_or("workspace not found")?
-        };
-        Ok(selected)
+            .filter(|id| list.value32().is_some_and(|mut ids| ids.any(|w| w == *id)));
+        let ordered = direct
+            .into_iter()
+            .chain(windows.filter(|id| Some(*id) != direct));
+        self.select(ordered.filter_map(|id| candidate(conn, atoms, id)))
     }
 }
 
@@ -230,7 +218,7 @@ pub(super) fn show(notice: Notice, ready: impl FnOnce() -> io::Result<()>) -> Re
     let target = notice
         .workspace
         .as_ref()
-        .and_then(|ws| ws.resolve(&conn, &atoms, root).ok());
+        .and_then(|ws| ws.resolve(&conn, &atoms, root));
     let mut image = surface::draw(&notice, dpi, (w, h), target.is_some())?;
     let gap = (appearance::GAP * dpi + 48) / 96;
     let win = conn.generate_id()?;
@@ -332,8 +320,12 @@ pub(super) fn show(notice: Notice, ready: impl FnOnce() -> io::Result<()>) -> Re
                 match action {
                     Some(Action::Close) => break,
                     Some(Action::Activate) => {
-                        if let Some(id) = target {
-                            activate(&conn, &atoms, root, id, e.time)?;
+                        // A persistent card may outlive its window or an XID may be reused.
+                        if let Some(original) = &target {
+                            let current = candidate(&conn, &atoms, original.id);
+                            if original.still_open(current.as_ref()) {
+                                activate(&conn, &atoms, root, original.id, e.time)?;
+                            }
                         }
                         break;
                     }
@@ -345,26 +337,4 @@ pub(super) fn show(notice: Notice, ready: impl FnOnce() -> io::Result<()>) -> Re
         }
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn workspace_matches_project_and_selected_window_family() {
-        let mut workspace = Workspace {
-            target: None,
-            folder: Some("demo".into()),
-            window: None,
-        };
-        assert!(workspace.matches("code\0Code\0", "Demo - Visual Studio Code"));
-        assert!(!workspace.matches("code\0Code\0", "unrelated"));
-        assert!(!workspace.matches("browser\0Firefox\0", "demo"));
-        workspace.target = Some("terminal".into());
-        assert!(!workspace.matches("code\0Code\0", "demo"));
-        assert!(workspace.matches("kitty\0kitty\0", "demo"));
-        workspace.target = Some("vscode".into());
-        assert!(!workspace.matches("kitty\0kitty\0", "demo"));
-    }
 }

@@ -19,6 +19,8 @@ mod appearance;
 mod card;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(any(target_os = "linux", test))]
+mod x11_workspace;
 pub(super) use card::desktop_titles;
 pub(super) use card::DesktopCard;
 #[cfg(target_os = "linux")]
@@ -475,6 +477,7 @@ mod tests {
             event_id: "test".into(),
             source: "codex".into(),
             session_id: "desktop-test".into(),
+            x11_origin: None,
             session_title: String::new(),
             turn_id: None,
             cwd: Some(PathBuf::from("project")),
@@ -540,6 +543,7 @@ mod tests {
             event_id: "test".into(),
             source: "claude".into(),
             session_id: "desktop-test".into(),
+            x11_origin: None,
             session_title: "Session 标题显示与提示信息".into(),
             turn_id: None,
             cwd: Some(PathBuf::from("C:/Code/termping")),

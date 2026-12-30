@@ -8,8 +8,19 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub use fingerprint::fingerprint_key;
 
+/// Local X11 routing hints carried by the hook through the outbox.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct X11Origin {
+    pub display: String,
+    pub window: Option<u32>,
+    /// Nearest parent first. Multiple windows can belong to one process.
+    pub ancestors: Vec<u32>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Event {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x11_origin: Option<X11Origin>,
     pub event_id: String,
     pub source: String,
     pub session_id: String,
@@ -35,6 +46,7 @@ impl Event {
         kind: EventKind,
     ) -> Self {
         Self {
+            x11_origin: None,
             event_id: uuid::Uuid::new_v4().to_string(),
             source: source.into(),
             session_id: session_id.into(),
@@ -150,6 +162,8 @@ pub enum NotificationKind {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Notification {
+    #[serde(skip)]
+    pub x11_origin: Option<X11Origin>,
     pub event_id: String,
     pub source: String,
     pub session_id: String,

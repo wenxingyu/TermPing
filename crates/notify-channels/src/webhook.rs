@@ -400,6 +400,7 @@ mod tests {
     fn note() -> Notification {
         Notification {
             event_id: "webhook-fixture".into(), source: "codex".into(), session_id: "sample".into(),
+            x11_origin: None,
             session_title: String::new(),
             turn_id: None, cwd: None, origin: Origin::Hook, timestamp: 1_700_000_000_000,
             kind: NotificationKind::Complete, task: Task {
