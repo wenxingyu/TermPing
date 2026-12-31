@@ -105,6 +105,7 @@
   "aboutProject.update.label": "Version update",
   "aboutProject.update.currentVersion": "Current version",
   "aboutProject.update.latestVersion": "Latest public version",
+  "aboutProject.update.badge": "Update",
   "aboutProject.update.newVersionHint": "New version available. Open Network & updates",
   "aboutProject.update.downloading": "Downloading and verifying the update…",
   "aboutProject.update.ready": "The update is downloaded and verified. Install and restart when ready.",

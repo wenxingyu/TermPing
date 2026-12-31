@@ -5,6 +5,7 @@ import {
   Blocks,
   BookOpen,
   ChevronDown,
+  CircleArrowUp,
   ChevronsLeft,
   ChevronsRight,
   Info,
@@ -163,7 +164,12 @@ export default function Sidebar({
               onClick={() => { onNavigate('network'); closeCompactMenu(); }}
             >
               v{version}
-              {hasUpdate && <i />}
+              {hasUpdate && (
+                <span className="version-update">
+                  <CircleArrowUp size={14} aria-hidden="true" />
+                  {t('aboutProject.update.badge')}
+                </span>
+              )}
             </button>
           )}
           <button title={t('nav.fold')} onClick={() => setFolded(!folded)}>

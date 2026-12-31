@@ -140,7 +140,6 @@ select {
   gap: 13px;
 }
 .brand-icon {
-  position: relative;
   display: grid;
   place-items: center;
   width: 36px;
@@ -149,17 +148,6 @@ select {
   border-radius: 10px;
   background: linear-gradient(135deg, #26abff, #1041f5);
   color: white;
-}
-.brand-icon::after {
-  content: '';
-  position: absolute;
-  right: -4px;
-  top: -3px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: #20d6aa;
-  border: 2px solid var(--bg0);
 }
 .sidebar-title {
   font-size: 22px;
@@ -274,13 +262,20 @@ select {
   width: 17px;
   height: 17px;
 }
-.version i {
-  display: inline-block;
-  margin-left: 5px;
-  background: var(--red);
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
+.sidebar-tools .version,
+.version-update {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.version-update {
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
 }
 .sidebar-shell.folded {
   width: 72px;
