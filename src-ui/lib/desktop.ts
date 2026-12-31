@@ -32,7 +32,7 @@ export async function withDeadline<T>(request: Promise<T>, ms: number): Promise<
   }
 }
 
-export interface WatchUpdate { revision: number; enabled: boolean; running: boolean; daemonReachable: boolean; lines: string[] }
+export interface WatchUpdate { options?: WatchPayload; revision: number; enabled: boolean; running: boolean; daemonReachable: boolean; lines: string[] }
 interface TestResult { output: string; nativeDesktop: NativeNotificationPayload | null }
 type OpenTarget =
   | { kind: 'data_dir' }
@@ -51,7 +51,7 @@ export const herdrStatus = <T>() => desktopInvoke<{ herdr: T }>('desktop_hook_st
 export const hookAction = (action: 'install' | 'uninstall' | 'mount', source: HookTarget | 'herdr') =>
   desktopInvoke<HookActionResult>('desktop_hook_action', { action, source });
 export const hookPreview = (source: HookTarget) => desktopInvoke<string>('desktop_hook_preview', { source });
-export const startWatch = (options: WatchPayload) => desktopInvoke<WatchUpdate>('desktop_watch_start', { options });
+export const startWatch = (options: WatchPayload, initialize = false) => desktopInvoke<WatchUpdate>('desktop_watch_start', { options, initialize });
 export const stopWatch = () => desktopInvoke<WatchUpdate>('desktop_watch_stop');
 export const notifyTest = (source: string, title: string, durationMinutes: number) =>
   desktopInvoke<TestResult>('desktop_notification_test', { request: { source, title, durationMinutes } });

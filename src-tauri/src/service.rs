@@ -5,7 +5,7 @@ use notify_sources::{
     adapter, adapters, mount_deepseek_desktop, HookStatus, InstallContext, Platform, SourceId,
     Transport,
 };
-use notify_types::{now_ms, Event, EventKind, Origin, Task};
+use notify_types::{Event, EventKind, Origin, Task};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::{
@@ -96,13 +96,22 @@ pub struct HookResult {
     pub error_code: Option<&'static str>,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WatchOptions {
     pub sources: String,
     pub interval_ms: u64,
     pub gemini_quiet_ms: u64,
     pub claude_quiet_ms: u64,
+}
+
+impl WatchOptions {
+    fn valid(&self) -> bool {
+        !notify_daemon::watch::Spec::sources(&self.sources).is_empty()
+            && self.interval_ms <= 86_400_000
+            && self.gemini_quiet_ms <= 300_000
+            && self.claude_quiet_ms <= 300_000
+    }
 }
 
 #[derive(Serialize)]
@@ -112,6 +121,8 @@ pub struct WatchUpdate {
     pub enabled: bool,
     pub running: bool,
     pub daemon_reachable: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub options: Option<WatchOptions>,
     pub lines: Vec<String>,
 }
 
@@ -174,7 +185,11 @@ impl DesktopService {
         Self(Arc::new(DesktopState {
             paths,
             base_env,
-            session: format!("desktop-{}-{}", std::process::id(), now_ms()),
+            // Linux exec preserves the PID, so the same daemon lease survives.
+            #[cfg(target_os = "linux")]
+            session: format!("desktop-{}", std::process::id()),
+            #[cfg(not(target_os = "linux"))]
+            session: format!("desktop-{}-{}", std::process::id(), notify_types::now_ms()),
             watch: Mutex::new(WatchSession::default()),
             config_revision: Mutex::new(None),
             #[cfg(windows)]
@@ -453,12 +468,44 @@ impl DesktopService {
         }
     }
 
+    #[cfg(any(windows, target_os = "linux", test))]
+    pub fn prepare_watch(&self) {
+        // The lease worker performs the first registration off the GTK thread.
+        self.0.watch.lock().expect("desktop watch").desired = Some(WatchOptions {
+            sources: "all".into(),
+            interval_ms: 1000,
+            gemini_quiet_ms: 3000,
+            claude_quiet_ms: 60000,
+        });
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn resume_watch(&self, encoded: &str) -> bool {
+        let Ok(options) = serde_json::from_str::<Option<WatchOptions>>(encoded) else {
+            return false;
+        };
+        if options.as_ref().is_some_and(|o| !o.valid()) {
+            return false;
+        }
+        self.0.watch.lock().expect("desktop watch").desired = options;
+        true
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn watch_resume_arg(&self) -> Option<String> {
+        let watch = self.0.watch.try_lock().ok()?;
+        serde_json::to_string(&watch.desired).ok()
+    }
+
+    pub fn watch_snapshot(&self) -> WatchUpdate {
+        let mut watch = self.0.watch.lock().expect("desktop watch");
+        let mut update = self.watch_tick_locked(&mut watch);
+        update.options = watch.desired.clone();
+        update
+    }
+
     pub fn watch_start(&self, options: WatchOptions) -> Result<WatchUpdate> {
-        if notify_daemon::watch::Spec::sources(&options.sources).is_empty()
-            || options.interval_ms > 86_400_000
-            || options.gemini_quiet_ms > 300_000
-            || options.claude_quiet_ms > 300_000
-        {
+        if !options.valid() {
             return Err(DesktopError::new(
                 "INVALID_REQUEST",
                 "Invalid Watch options",
@@ -483,6 +530,7 @@ impl DesktopService {
             revision: watch.revision,
             enabled: watch.desired.is_some(),
             running: false,
+            options: None,
             daemon_reachable: reachable,
             lines: vec!["[watch] stopped".into()],
         }
@@ -573,6 +621,7 @@ impl DesktopService {
             revision: watch.revision,
             enabled: watch.desired.is_some(),
             running: watch.running,
+            options: None,
             daemon_reachable: watch.last_error.is_none(),
             lines,
         }
@@ -967,6 +1016,24 @@ mod tests {
         assert!(!history[0].to_string().contains("desktop fixture"));
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn tray_resume_preserves_custom_watch_and_manual_pause() {
+        let sandbox = Sandbox::new(runtime());
+        let service = &sandbox.1;
+        service.prepare_watch();
+        let mut options = service.0.watch.lock().unwrap().desired.clone().unwrap();
+        options.sources = "codex".into();
+        options.interval_ms = 1800;
+        let arg = serde_json::to_string(&options).unwrap();
+        assert!(service.resume_watch(&arg));
+        assert_eq!(service.watch_resume_arg().unwrap(), arg);
+        assert!(!service.resume_watch("invalid"));
+        assert!(service.resume_watch("null"));
+        assert!(!service.watch_snapshot().enabled);
+        assert_eq!(service.watch_resume_arg().unwrap(), "null");
+    }
+
     #[test]
     fn desktop_watch_recovers_and_only_releases_its_own_lease() {
         let sandbox = Sandbox::new(runtime());
@@ -986,7 +1053,13 @@ mod tests {
             gemini_quiet_ms: 3000,
             claude_quiet_ms: 60000,
         };
+        service.prepare_watch();
+        let initial = service.watch_snapshot();
+        assert!(initial.enabled && initial.running);
+        assert_eq!(initial.options.unwrap().sources, "all");
         assert!(service.watch_start(options.clone()).unwrap().running);
+        let reopened = service.watch_snapshot();
+        assert_eq!(reopened.options.unwrap().sources, "gemini");
         successful(
             profile
                 .request(
@@ -1005,7 +1078,9 @@ mod tests {
         let stopped = service.watch_stop();
         assert!(!stopped.running && !stopped.enabled);
         assert!(stopped.revision > renewed.revision);
-        assert_eq!(service.watch_tick().revision, stopped.revision);
+        let reopened = service.watch_snapshot();
+        assert_eq!(reopened.revision, stopped.revision);
+        assert!(!reopened.enabled && reopened.options.is_none());
         assert_eq!(status()["registrations"], 1);
         assert!(service.watch_start(options).unwrap().running);
         assert_eq!(profile.stop().unwrap()["running"], false);

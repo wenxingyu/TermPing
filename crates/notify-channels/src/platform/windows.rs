@@ -31,7 +31,7 @@ use windows_sys::Win32::{
         Threading::{
             CreateProcessW, DeleteProcThreadAttributeList, InitializeProcThreadAttributeList,
             OpenProcess, QueryFullProcessImageNameW, TerminateProcess, UpdateProcThreadAttribute,
-            WaitForSingleObject, CREATE_NO_WINDOW, EXTENDED_STARTUPINFO_PRESENT,
+            WaitForSingleObject, DETACHED_PROCESS, EXTENDED_STARTUPINFO_PRESENT,
             PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
             PROC_THREAD_ATTRIBUTE_HANDLE_LIST, STARTF_USESTDHANDLES, STARTUPINFOEXW,
         },
@@ -215,7 +215,9 @@ fn spawn_popup(
                 null(),
                 null(),
                 1,
-                CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT,
+                // A hidden console still launches conhost. The popup uses
+                // only the explicit stdin/stdout pipes and needs no console.
+                DETACHED_PROCESS | EXTENDED_STARTUPINFO_PRESENT,
                 null(),
                 directory.as_ptr(),
                 &startup.StartupInfo,

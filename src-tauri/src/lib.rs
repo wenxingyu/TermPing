@@ -6,8 +6,14 @@ use std::{
     },
     time::Duration,
 };
+#[cfg(any(windows, target_os = "linux"))]
+mod idle;
+#[cfg(target_os = "linux")]
+mod linux_idle;
 #[cfg(target_os = "linux")]
 mod linux_tray;
+#[cfg(any(windows, target_os = "linux"))]
+use idle::{release_idle_window, TrayDeadline};
 mod service;
 mod updates;
 use notify_config::{EnvStatus, Snapshot};
@@ -85,6 +91,32 @@ fn fit_main_window(win: &tauri::WebviewWindow) -> tauri::Result<()> {
 }
 
 fn restore_main_window(app: &tauri::AppHandle) {
+    #[cfg(any(windows, target_os = "linux"))]
+    {
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            *handle.state::<TrayDeadline>().0.lock().unwrap() = None;
+            if handle.get_webview_window("main").is_none() {
+                let config = &handle.config().app.windows[0];
+                if let Err(err) = tauri::WebviewWindowBuilder::from_config(&handle, config)
+                    .and_then(|builder| builder.build())
+                {
+                    eprintln!("Cannot create TermPing window: {err}");
+                    return;
+                }
+            }
+            #[cfg(windows)]
+            if let Some(win) = handle.get_webview_window("main") {
+                let _ = fit_main_window(&win);
+            }
+            show_main_window(&handle);
+        });
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    show_main_window(app);
+}
+
+fn show_main_window(app: &tauri::AppHandle) {
     #[cfg(target_os = "macos")]
     let _ = app.show();
 
@@ -147,6 +179,11 @@ fn hide_main_window_to_tray(app: &tauri::AppHandle) -> Result<()> {
     ensure_tray(app)?;
     if let Some(win) = app.get_webview_window("main") {
         win.hide().map_err(window_error)?;
+        #[cfg(any(windows, target_os = "linux"))]
+        {
+            *app.state::<TrayDeadline>().0.lock().unwrap() =
+                Some(std::time::Instant::now() + Duration::from_secs(15));
+        }
     }
     Ok(())
 }
@@ -275,7 +312,12 @@ fn set_dock_hidden(
 #[tauri::command]
 fn desktop_reveal(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<()> {
     trusted(&window)?;
+    // The tray already showed the window at creation. A late bootstrap must
+    // never re-open it after the user has closed it.
+    #[cfg(not(any(windows, target_os = "linux")))]
     restore_main_window(&app);
+    #[cfg(any(windows, target_os = "linux"))]
+    let _ = app;
     Ok(())
 }
 
@@ -396,7 +438,11 @@ async fn desktop_watch_start(
     window: tauri::WebviewWindow,
     service: tauri::State<'_, DesktopService>,
     options: WatchOptions,
+    initialize: Option<bool>,
 ) -> Result<WatchUpdate> {
+    if cfg!(any(windows, target_os = "linux")) && initialize == Some(true) {
+        return run_blocking(window, service, |service| Ok(service.watch_snapshot())).await;
+    }
     run_blocking(window, service, move |service| service.watch_start(options)).await
 }
 
@@ -459,9 +505,17 @@ async fn desktop_open(
 }
 
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    linux_idle::reap_inherited_children();
     let stop = Arc::new(AtomicBool::new(false));
     let shutdown = Arc::clone(&stop);
     let context = tauri::generate_context!();
+    #[cfg(any(windows, target_os = "linux"))]
+    let context = {
+        let mut context = context;
+        context.config_mut().app.windows[0].create = false;
+        context
+    };
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             restore_main_window(app);
@@ -505,10 +559,6 @@ pub fn run() {
             desktop_open,
         ])
         .setup(move |app| {
-            #[cfg(windows)]
-            if let Some(win) = app.get_webview_window("main") {
-                let _ = fit_main_window(&win);
-            }
             let runtime = DesktopService::system()?;
             app.manage(runtime.clone());
             let launch_state = LaunchState {
@@ -524,8 +574,23 @@ pub fn run() {
 
             app.manage(launch_state);
 
+            #[cfg(any(windows, target_os = "linux"))]
+            app.manage(TrayDeadline::default());
+            #[cfg(windows)]
+            runtime.prepare_watch();
             #[cfg(target_os = "linux")]
-            linux_tray::install(app.handle().clone());
+            {
+                let mut args = std::env::args().skip(1);
+                if !(args.next().as_deref() == Some("--silent-start")
+                    && args.next().as_deref() == Some("--resume-watch")
+                    && args
+                        .next()
+                        .is_some_and(|value| runtime.resume_watch(&value)))
+                {
+                    runtime.prepare_watch();
+                }
+                linux_tray::install(app.handle().clone());
+            }
             #[cfg(not(target_os = "linux"))]
             build_standard_tray(app.handle())?;
 
@@ -560,6 +625,8 @@ pub fn run() {
                     let mut previous = None;
                     let mut cursor = service::LogCursor::default();
                     while !stop.load(Ordering::Acquire) {
+                        #[cfg(any(windows, target_os = "linux"))]
+                        release_idle_window(&handle);
                         let snapshot = latest.lock().expect("watch snapshot").take();
                         if let Some(mut status) = snapshot {
                             if status.running {
@@ -618,6 +685,14 @@ pub fn run() {
         .build(context)
         .expect("error while building tauri application")
         .run(move |app, event| {
+            // Destroying the last WebView must not terminate the tray or lease.
+            #[cfg(any(windows, target_os = "linux"))]
+            if let tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } = &event
+            {
+                api.prevent_exit();
+            }
             if matches!(event, tauri::RunEvent::Exit) {
                 shutdown.store(true, Ordering::Release);
                 if let Some(service) = app.try_state::<DesktopService>() {

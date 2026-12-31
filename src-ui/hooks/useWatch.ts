@@ -49,13 +49,15 @@ export function useWatch() {
     return () => window.clearTimeout(timer);
   }, [enabled, heartbeat]);
 
-  const start = useCallback(async () => {
+  const start = useCallback(async (initialize = false) => {
     if (pending.current) return;
     pending.current = true;
     setBusy(true);
     setFailed(false);
     try {
-      apply(await withDeadline(startWatch(options), 15000));
+      const status = await withDeadline(startWatch(options, initialize), 15000);
+      if (status.options) setOptions(status.options);
+      apply(status);
     } catch (error) {
       setFailed(true);
       appendLog(`[watch] failed to start: ${error}`);

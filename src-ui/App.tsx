@@ -229,7 +229,7 @@ export default function App() {
   useEffect(() => {
     if (config && !didAutoStartWatchRef.current) {
       didAutoStartWatchRef.current = true;
-      if (!watch.enabled) void watch.start();
+      void watch.start(true);
     }
   }, [config, watch.enabled, watch.start]);
 

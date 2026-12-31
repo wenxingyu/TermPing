@@ -115,6 +115,35 @@ public class DesktopSmokeWindow {
   return output.stdout.trim();
 }
 
+// Opt in on a quiet Windows desktop with no other TermPing popup host.
+// Sum the full tree, including WebView2, the daemon and any console hosts.
+function checkWorkingSet(id, daemonId, withCard) {
+  assert(Number.isSafeInteger(id) && Number.isSafeInteger(daemonId));
+  const code = `
+$all = Get-CimInstance Win32_Process
+$ids = @(${id})
+do {
+  $next = @($all | Where-Object { $_.ParentProcessId -in $ids -and $_.ProcessId -notin $ids })
+  $ids += @($next | ForEach-Object { $_.ProcessId })
+} while ($next.Count)
+$all | Where-Object { $_.ProcessId -in $ids } |
+  Select-Object Name, ProcessId, WorkingSetSize, PrivatePageCount | ConvertTo-Json -Compress
+`;
+  const output = spawnSync(path.join(system, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
+    ['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(code,'utf16le').toString('base64')],
+    { encoding:'utf8', windowsHide:true, timeout:15000 });
+  assert.equal(output.status, 0, output.stderr);
+  const rows = JSON.parse(output.stdout);
+  assert(rows.some(p => p.ProcessId === daemonId), 'Missing daemon');
+  assert(!rows.some(p => /^(conhost|msedgewebview2)\.exe$/i.test(p.Name)), JSON.stringify(rows));
+  if (withCard && !rows.some(p => p.ProcessId !== daemonId && /^termping\.exe$/i.test(p.Name))) return false;
+  const bytes = rows.reduce((sum,p) => sum + Number(p.WorkingSetSize), 0);
+  const committed = rows.reduce((sum,p) => sum + Number(p.PrivatePageCount), 0);
+  events.push(`${withCard ? 'Popup' : 'Tray'} working set ${(bytes/1048576).toFixed(1)} MiB, private commit ${(committed/1048576).toFixed(1)} MiB`);
+  assert(bytes < (withCard ? 80 : 50) * 1000000, JSON.stringify(rows));
+  return true;
+}
+
 function clickNative(id, name) {
   const state = windowState(id);
   const hwnd = state.startsWith('visible:') ? state.split(':')[1] : '';
@@ -163,6 +192,34 @@ try {
   await until(() => windowState(first.pid).startsWith('visible'),'single-instance restores original window');
   events.push('CLI configuration controls native close-to-tray and a second launch restores the original window');
 
+  // A second hide starts a fresh grace period. Wait beyond the daemon's
+  // 12-second lease to ensure the native worker keeps it alive without React.
+  assert.equal(windowState(first.pid,'close'),'visible');
+  await until(() => windowState(first.pid) === 'missing', 'WebView2 window disposal', 30000);
+  const background = runCli('daemon','status');
+  assert.equal(background.pid, before.pid);
+  assert.equal(background.watch.registrations, 1);
+  assert.equal(background.watch.active, true);
+  if (process.env.TERMPING_TEST_MEMORY === '1') {
+    await delay(4000);
+    checkWorkingSet(first.pid, before.pid, false);
+    const desktop = { ...defaults.channels.desktop, enabled:true, autoDismissSeconds:{ complete:10, confirm:10, error:10 } };
+    runCli('config','--set',JSON.stringify({ channels:{ ...defaults.channels, desktop } }));
+    const hook = { hook_event_name:'Stop', session_id:'memory-smoke', turn_id:'tray', cwd:profile, last_assistant_message:'Tray memory check' };
+    const sent = spawnSync(cli, ['notify','--source','codex','--from-hook'],
+      { cwd:profile, env, input:JSON.stringify(hook), encoding:'utf8', windowsHide:true, timeout:14000 });
+    assert.equal(sent.status, 0, sent.stderr);
+    await until(() => requests.some(body => body.includes(hook.last_assistant_message)), 'background Hook delivery');
+    // Webhook and native delivery run concurrently. The HTTP receipt can arrive first.
+    await until(() => checkWorkingSet(first.pid, before.pid, true), 'popup process and memory sample', 9000);
+    runCli('config','--set',JSON.stringify({ channels:defaults.channels }));
+  }
+  const reopen = launch();
+  await until(() => reopen.exitCode !== null, 'secondary exit after disposal');
+  await until(() => windowState(first.pid).startsWith('visible'), 'recreated WebView2 window');
+  assert.equal(runCli('daemon','status').watch.registrations, 1);
+  events.push('Window disposal and recreation preserved the same active Daemon Watch lease');
+
   const openedTest = await until(
     () => clickNative(first.pid,'Test notification'),
     'native Test notification dialog',
@@ -192,7 +249,8 @@ try {
   assert.equal(idle.watch.registrations,0);
 
   const replacement = launch('--silent-start');
-  await until(() => windowState(replacement.pid) === 'hidden','hidden silent startup');
+  await until(() => runCli('daemon','status').watch?.registrations === 1, 'silent startup Watch');
+  assert.equal(windowState(replacement.pid), 'missing', 'silent startup should not create a WebView2 window');
   const restore = launch();
   await until(() => restore.exitCode !== null,'silent-start secondary process exit');
   await until(() => windowState(replacement.pid).startsWith('visible'),'silent-start application revealed');
