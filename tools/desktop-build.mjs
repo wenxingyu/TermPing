@@ -51,6 +51,18 @@ if (target === 'universal-apple-darwin') {
   runtime(target);
 }
 
+if (target.includes('-linux-')) {
+  const manifest = 'src-tauri/Cargo.toml';
+  run('cargo', ['build', '--manifest-path', manifest, '--locked', '-p', 'termping-tray',
+    ...(!debug ? ['--release'] : []), ...(explicitTarget ? ['--target', target] : [])]);
+  const desktop = JSON.parse(run('cargo', ['metadata', '--manifest-path', manifest,
+    '--format-version', '1', '--no-deps', '--locked'], { stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8' }));
+  const input = path.join(desktop.target_directory, ...(explicitTarget ? [target] : []), profile, 'termping-tray');
+  const output = path.join(binaries, `termping-tray-${target}`);
+  copyFileSync(input, output);
+  chmodSync(output, 0o755);
+}
+
 if (action !== 'runtime') {
   run(process.execPath, [path.join(root, 'node_modules', '@tauri-apps', 'cli', 'tauri.js'),
     action === 'portable' ? 'build' : action, ...rest, ...(action === 'portable' ? ['--no-bundle'] : [])]);

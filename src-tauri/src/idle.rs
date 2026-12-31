@@ -18,7 +18,6 @@ pub(super) fn release_idle_window(app: &tauri::AppHandle) {
         if !expired(&deadline) {
             return;
         }
-        #[cfg(target_os = "linux")]
         let Some(watch) = handle.state::<super::DesktopService>().watch_resume_arg() else {
             return; // Retry after the in-flight registration completes.
         };
@@ -33,6 +32,10 @@ pub(super) fn release_idle_window(app: &tauri::AppHandle) {
 
         #[cfg(target_os = "linux")]
         super::linux_idle::reload_tray(&watch);
+        #[cfg(windows)]
+        if super::windows_tray::handoff(&handle, &watch) {
+            return;
+        }
         // WebView2 exits when its last window is destroyed. This also
         // releases the renderer on Linux if reloading is unavailable.
         if let Err(err) = win.destroy() {
@@ -49,18 +52,10 @@ pub(super) fn release_idle_window(app: &tauri::AppHandle) {
 // This does not change the working set limits or free committed allocations.
 #[cfg(windows)]
 fn trim_after_disposal(app: tauri::AppHandle) {
-    use windows_sys::Win32::System::{
-        ProcessStatus::K32EmptyWorkingSet, Threading::GetCurrentProcess,
-    };
-
     tauri::async_runtime::spawn_blocking(move || {
         std::thread::sleep(std::time::Duration::from_secs(1));
         if app.get_webview_window("main").is_none() {
-            // SAFETY: the current-process pseudo handle is always valid and
-            // must not be closed. Failure only skips this optional trim.
-            unsafe {
-                K32EmptyWorkingSet(GetCurrentProcess());
-            }
+            notify_daemon::trim_idle_working_set();
         }
     });
 }

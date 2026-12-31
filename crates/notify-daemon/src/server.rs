@@ -183,6 +183,8 @@ pub fn serve(profile: Profile) -> io::Result<()> {
             scope.spawn(move || delivery_worker(shared, index == 0));
         }
         scope.spawn(|| watch_worker(&shared));
+        #[cfg(windows)]
+        let mut startup = Some(Instant::now());
         let result = loop {
             if shared.exit.load(Ordering::Acquire) {
                 break Ok(());
@@ -191,7 +193,14 @@ pub fn serve(profile: Profile) -> io::Result<()> {
                 Ok(Some(stream)) => {
                     let _ = send.try_send(stream);
                 }
-                Ok(None) => (),
+                Ok(None) =>
+                {
+                    #[cfg(windows)]
+                    if startup.is_some_and(|t| t.elapsed() >= Duration::from_secs(2)) {
+                        startup = None;
+                        crate::trim_idle_working_set();
+                    }
+                }
                 Err(error) => break Err(error),
             }
         };

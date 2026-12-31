@@ -115,13 +115,28 @@ public class DesktopSmokeWindow {
   return output.stdout.trim();
 }
 
+// Windows replaces the UI process with an instance of the same executable.
+// Only follow the child of this smoke's process, never another user session.
+function trayChild(parent) {
+  assert(Number.isSafeInteger(parent) && parent > 0);
+  const output = spawnSync(path.join(system,'System32/WindowsPowerShell/v1.0/powershell.exe'), [
+    '-NoProfile', '-NonInteractive', '-Command',
+    `Get-CimInstance Win32_Process -Filter "ParentProcessId=${parent} AND Name='termping-desktop.exe'" |
+     Where-Object { $_.ExecutablePath -eq $env:TEST_DESKTOP -and $_.CommandLine -match '--handoff' } |
+     Select-Object -ExpandProperty ProcessId`,
+  ], { env: { ...process.env, TEST_DESKTOP: desktop }, encoding:'utf8', windowsHide:true, timeout:10000 });
+  assert.equal(output.status, 0, output.stderr);
+  const id = Number(output.stdout.trim());
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
 // Opt in on a quiet Windows desktop with no other TermPing popup host.
 // Sum the full tree, including WebView2, the daemon and any console hosts.
 function checkWorkingSet(id, daemonId, withCard) {
   assert(Number.isSafeInteger(id) && Number.isSafeInteger(daemonId));
   const code = `
 $all = Get-CimInstance Win32_Process
-$ids = @(${id})
+$ids = @(${id}, ${daemonId})
 do {
   $next = @($all | Where-Object { $_.ParentProcessId -in $ids -and $_.ProcessId -notin $ids })
   $ids += @($next | ForEach-Object { $_.ProcessId })
@@ -140,7 +155,7 @@ $all | Where-Object { $_.ProcessId -in $ids } |
   const bytes = rows.reduce((sum,p) => sum + Number(p.WorkingSetSize), 0);
   const committed = rows.reduce((sum,p) => sum + Number(p.PrivatePageCount), 0);
   events.push(`${withCard ? 'Popup' : 'Tray'} working set ${(bytes/1048576).toFixed(1)} MiB, private commit ${(committed/1048576).toFixed(1)} MiB`);
-  assert(bytes < (withCard ? 80 : 50) * 1000000, JSON.stringify(rows));
+  assert(bytes < (withCard ? 80 : 20) * 1024 * 1024, JSON.stringify(rows));
   return true;
 }
 
@@ -174,6 +189,7 @@ if ($element) {
   return output.status === 0 && output.stdout.trim() === 'clicked';
 }
 
+let trayPid;
 try {
   const first = launch();
   await until(() => windowState(first.pid).startsWith('visible'), 'Windows desktop window');
@@ -196,13 +212,18 @@ try {
   // 12-second lease to ensure the native worker keeps it alive without React.
   assert.equal(windowState(first.pid,'close'),'visible');
   await until(() => windowState(first.pid) === 'missing', 'WebView2 window disposal', 30000);
+  await until(() => first.exitCode !== null, 'old UI process exit');
+  assert.equal(first.exitCode, 0);
+  trayPid = await until(() => trayChild(first.pid), 'native tray handoff');
+  // Stay hidden beyond a lease renewal to catch lost or duplicated sessions.
+  await delay(13000);
   const background = runCli('daemon','status');
   assert.equal(background.pid, before.pid);
   assert.equal(background.watch.registrations, 1);
   assert.equal(background.watch.active, true);
   if (process.env.TERMPING_TEST_MEMORY === '1') {
     await delay(4000);
-    checkWorkingSet(first.pid, before.pid, false);
+    checkWorkingSet(trayPid, before.pid, false);
     const desktop = { ...defaults.channels.desktop, enabled:true, autoDismissSeconds:{ complete:10, confirm:10, error:10 } };
     runCli('config','--set',JSON.stringify({ channels:{ ...defaults.channels, desktop } }));
     const hook = { hook_event_name:'Stop', session_id:'memory-smoke', turn_id:'tray', cwd:profile, last_assistant_message:'Tray memory check' };
@@ -211,27 +232,27 @@ try {
     assert.equal(sent.status, 0, sent.stderr);
     await until(() => requests.some(body => body.includes(hook.last_assistant_message)), 'background Hook delivery');
     // Webhook and native delivery run concurrently. The HTTP receipt can arrive first.
-    await until(() => checkWorkingSet(first.pid, before.pid, true), 'popup process and memory sample', 9000);
+    await until(() => checkWorkingSet(trayPid, before.pid, true), 'popup process and memory sample', 9000);
     runCli('config','--set',JSON.stringify({ channels:defaults.channels }));
   }
   const reopen = launch();
   await until(() => reopen.exitCode !== null, 'secondary exit after disposal');
-  await until(() => windowState(first.pid).startsWith('visible'), 'recreated WebView2 window');
+  await until(() => windowState(trayPid).startsWith('visible'), 'recreated WebView2 window');
   assert.equal(runCli('daemon','status').watch.registrations, 1);
   events.push('Window disposal and recreation preserved the same active Daemon Watch lease');
 
   const openedTest = await until(
-    () => clickNative(first.pid,'Test notification'),
+    () => clickNative(trayPid,'Test notification'),
     'native Test notification dialog',
   ).catch(() => false);
-  if (openedTest && await until(() => clickNative(first.pid,'Send'), 'native Test panel button').catch(() => false)) {
+  if (openedTest && await until(() => clickNative(trayPid,'Send'), 'native Test panel button').catch(() => false)) {
     await until(() => requests.some((body) => body.includes('Test notification')), 'native WebView2 test delivery');
     events.push('WebView2 Test button delivered to the mock HTTP channel without Node on PATH');
   } else {
     console.log('Native UI Automation could not select the WebView2 Test button. Browser and Rust tests cover that action separately.');
   }
 
-  assert(before.pid > 0 && before.pid !== first.pid);
+  assert(before.pid > 0 && before.pid !== trayPid);
   process.kill(before.pid,'SIGKILL');
   const recovered = await until(() => {
     const status = runCli('daemon','status');
@@ -241,9 +262,12 @@ try {
   events.push('forced Daemon exit and one re-registered Watch lease');
 
   runCli('config','--set',JSON.stringify({ui:{...external.ui,closeBehavior:'exit'}}));
-  assert.equal(windowState(first.pid,'close'),'visible');
-  await until(() => first.exitCode !== null,'desktop quit');
-  assert.equal(first.exitCode,0);
+  assert.equal(windowState(trayPid,'close'),'visible');
+  await until(() => {
+    try { process.kill(trayPid, 0); return false; }
+    catch (error) { if (error.code === 'ESRCH') return true; throw error; }
+  }, 'desktop quit');
+  trayPid = null;
   const idle = runCli('daemon','status');
   assert.equal(idle.running,true);
   assert.equal(idle.watch.registrations,0);
@@ -262,6 +286,7 @@ try {
   await writeFile(path.join(artifacts,'results.json'),JSON.stringify({ executable: path.basename(desktop), events },null,2));
   for (const event of events) console.log(event);
 } finally {
+  if (trayPid && children.some(child => trayChild(child.pid) === trayPid)) process.kill(trayPid);
   for (const child of children) if (child.exitCode === null && child.pid) child.kill();
   try { runCli('daemon','stop'); } finally { mock.close(); }
   assert(path.dirname(profile) === scratch && path.basename(profile).startsWith('p6-native-'));

@@ -11,6 +11,19 @@ pub mod watch;
 pub use outbox::Job;
 pub use server::serve;
 
+/// Return cold startup pages to Windows once when a long-lived process
+/// becomes idle. This neither frees committed allocations nor caps its RSS.
+#[cfg(windows)]
+pub fn trim_idle_working_set() {
+    use windows_sys::Win32::System::{
+        ProcessStatus::K32EmptyWorkingSet, Threading::GetCurrentProcess,
+    };
+    // SAFETY: the pseudo-handle always refers to this process. Best effort.
+    unsafe {
+        K32EmptyWorkingSet(GetCurrentProcess());
+    }
+}
+
 use notify_config::{Environment, Paths, Settings};
 use notify_core::Session;
 use notify_ipc::{Request, Response};

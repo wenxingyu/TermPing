@@ -25,6 +25,33 @@ fn configure_appimage_gio() {
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
+fn lacks_render_node(dri: &std::path::Path) -> bool {
+    match dri.read_dir() {
+        Ok(mut entries) => entries.all(|entry| {
+            entry.is_ok_and(|e| !e.file_name().as_encoded_bytes().starts_with(b"renderD"))
+        }),
+        Err(err) => err.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn configure_webkit_renderer() {
+    use std::{env, path::Path};
+    // On software-only X11 (e.g. TigerVNC), WebKit's DMA-BUF path can
+    // retain large software-rendered buffers without a DRM render node.
+    if env::var_os("DISPLAY").is_some()
+        && env::var_os("WAYLAND_DISPLAY").is_none()
+        && env::var_os("WAYLAND_SOCKET").is_none()
+        && env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none()
+        && env::var_os("WEBKIT_FORCE_DMABUF_RENDERER").is_none()
+        && env::var_os("WEBKIT_WEB_RENDER_DEVICE_FILE").is_none()
+        && lacks_render_node(Path::new("/dev/dri"))
+    {
+        env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
+}
+
 fn main() -> std::process::ExitCode {
     #[cfg(target_os = "linux")]
     if let Some(status) =
@@ -36,9 +63,12 @@ fn main() -> std::process::ExitCode {
     if let Some(status) = notify_channels::run_windows_popup() {
         return status;
     }
-    // Set the GIO preference before GTK, WebKit or worker threads start.
+    // Set process preferences before GTK, WebKit or worker threads start.
     #[cfg(target_os = "linux")]
-    configure_appimage_gio();
+    {
+        configure_appimage_gio();
+        configure_webkit_renderer();
+    }
     termping_lib::run();
     std::process::ExitCode::SUCCESS
 }
@@ -46,6 +76,18 @@ fn main() -> std::process::ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distinguish_display_cards_from_render_nodes() {
+        let temp = tempfile::tempdir().unwrap();
+        let dri = temp.path().join("dri");
+        assert!(lacks_render_node(&dri));
+        std::fs::create_dir(&dri).unwrap();
+        std::fs::write(dri.join("card0"), []).unwrap();
+        assert!(lacks_render_node(&dri));
+        std::fs::write(dri.join("renderD129"), []).unwrap();
+        assert!(!lacks_render_node(&dri));
+    }
 
     #[test]
     fn only_match_appimage_bundled_proxy_modules() {

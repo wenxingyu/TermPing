@@ -4720,7 +4720,7 @@ dependencies = [
 
 [[package]]
 name = "termping-desktop"
-version = "3.1.17"
+version = "3.1.18"
 dependencies = [
  "ksni",
  "libc",
@@ -4733,6 +4733,7 @@ dependencies = [
  "notify-types 0.1.0",
  "objc2",
  "objc2-app-kit",
+ "png",
  "serde",
  "serde_json",
  "tauri",
@@ -4745,6 +4746,24 @@ dependencies = [
  "tempfile",
  "url",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "termping-tray"
+version = "0.1.0"
+dependencies = [
+ "ksni",
+ "libc",
+ "notify-channels",
+ "notify-config",
+ "notify-daemon",
+ "notify-sources",
+ "notify-types 0.1.0",
+ "png",
+ "serde",
+ "serde_json",
+ "url",
+ "zbus",
 ]
 
 [[package]]

@@ -1,6 +1,11 @@
+[workspace]
+members = ["linux-tray"]
+default-members = ["."]
+resolver = "2"
+
 [package]
 name = "termping-desktop"
-version = "3.1.17"
+version = "3.1.18"
 description = "TermPing — Terminal Task Notifications"
 edition = "2021"
 rust-version = "1.89"
@@ -41,6 +46,9 @@ objc2-app-kit = { version = "0.3", features = ["NSApplication"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
 ksni = { version = "0.3.9", default-features = false, features = ["async-io"] }
+png = "0.18"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_ProcessStatus", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_System_ProcessStatus", "Win32_System_Threading",
+    "Win32_Foundation", "Win32_Security", "Win32_System_LibraryLoader", "Win32_Graphics_Gdi",
+    "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

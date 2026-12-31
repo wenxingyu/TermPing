@@ -198,6 +198,26 @@ impl DesktopService {
         }))
     }
 
+    #[cfg(windows)]
+    pub fn session(&self) -> &str {
+        &self.0.session
+    }
+
+    #[cfg(windows)]
+    pub fn resume_session(&mut self, session: &str) {
+        // Only accept IDs produced by the Windows desktop, never a CLI lease.
+        if let Some((pid, time)) = session
+            .strip_prefix("desktop-")
+            .and_then(|s| s.split_once('-'))
+        {
+            if pid.parse::<u32>().is_ok() && time.parse::<u64>().is_ok() {
+                Arc::get_mut(&mut self.0)
+                    .expect("before sharing runtime")
+                    .session = session.into();
+            }
+        }
+    }
+
     pub fn system() -> io::Result<Self> {
         let (mut paths, _) = Paths::bootstrap()?;
         let filename = if cfg!(windows) {
@@ -479,7 +499,17 @@ impl DesktopService {
         });
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
+    pub fn initialize_watch(&self, args: &[String]) {
+        if !matches!(args, [_, mode, flag, value, ..]
+            if (mode == "--silent-start" || mode == "--show-window")
+                && flag == "--resume-watch" && self.resume_watch(value))
+        {
+            self.prepare_watch();
+        }
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
     pub fn resume_watch(&self, encoded: &str) -> bool {
         let Ok(options) = serde_json::from_str::<Option<WatchOptions>>(encoded) else {
             return false;
@@ -491,7 +521,7 @@ impl DesktopService {
         true
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     pub fn watch_resume_arg(&self) -> Option<String> {
         let watch = self.0.watch.try_lock().ok()?;
         serde_json::to_string(&watch.desired).ok()
@@ -1016,7 +1046,7 @@ mod tests {
         assert!(!history[0].to_string().contains("desktop fixture"));
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     #[test]
     fn tray_resume_preserves_custom_watch_and_manual_pause() {
         let sandbox = Sandbox::new(runtime());
@@ -1026,8 +1056,17 @@ mod tests {
         options.sources = "codex".into();
         options.interval_ms = 1800;
         let arg = serde_json::to_string(&options).unwrap();
-        assert!(service.resume_watch(&arg));
-        assert_eq!(service.watch_resume_arg().unwrap(), arg);
+        for mode in ["--silent-start", "--show-window"] {
+            for state in [arg.as_str(), "null"] {
+                service.initialize_watch(&[
+                    "termping-desktop".into(),
+                    mode.into(),
+                    "--resume-watch".into(),
+                    state.into(),
+                ]);
+                assert_eq!(service.watch_resume_arg().unwrap(), state);
+            }
+        }
         assert!(!service.resume_watch("invalid"));
         assert!(service.resume_watch("null"));
         assert!(!service.watch_snapshot().enabled);

@@ -242,10 +242,13 @@ def main():
         raise ValueError("Package, Tauri, and desktop Cargo versions must match")
     cli, cli_edges, cli_roots, cli_path = components_for(
         ROOT / "Cargo.toml", {"notify-cli", "notify-sources"}, target, cross=cross)
-    gui, gui_edges, gui_roots, gui_path = components_for(
-        desktop_manifest, {desktop_name}, target, cross=cross)
-    npm, npm_edges, npm_roots = npm_inventory()
     platform, bundle_formats = PLATFORMS[target]
+    gui_binaries = {desktop_name}
+    if platform.startswith("linux-"):
+        gui_binaries.add("termping-tray")
+    gui, gui_edges, gui_roots, gui_path = components_for(
+        desktop_manifest, gui_binaries, target, cross=cross)
+    npm, npm_edges, npm_roots = npm_inventory()
     windows = "-windows-" in target
     extension = ".exe" if windows else ""
     start = f"{product.lower()}-{version}-{platform}"
@@ -253,6 +256,8 @@ def main():
     desktop_binary = gui_path / f"{desktop_name}{extension}"
     gui_sidecar = ROOT / "src-tauri/binaries" / f"termping-{target}{extension}"
     desktop_files = [desktop_binary, gui_sidecar]
+    if platform.startswith("linux-"):
+        desktop_files.append(ROOT / "src-tauri/binaries" / f"termping-tray-{target}")
     installers = []
     for kind, (pattern, suffix) in bundle_formats.items():
         bundle_pattern = f"{product}_{version}_{pattern}"

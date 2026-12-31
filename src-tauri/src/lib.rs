@@ -9,13 +9,19 @@ use std::{
 #[cfg(any(windows, target_os = "linux"))]
 mod idle;
 #[cfg(target_os = "linux")]
+mod linux_exec;
+#[cfg(target_os = "linux")]
 mod linux_idle;
 #[cfg(target_os = "linux")]
 mod linux_tray;
+#[cfg(target_os = "linux")]
+mod tray_item;
 #[cfg(any(windows, target_os = "linux"))]
 use idle::{release_idle_window, TrayDeadline};
 mod service;
 mod updates;
+#[cfg(windows)]
+mod windows_tray;
 use notify_config::{EnvStatus, Snapshot};
 use notify_sources::SourceId;
 use serde_json::Value;
@@ -506,10 +512,30 @@ async fn desktop_open(
 
 pub fn run() {
     #[cfg(target_os = "linux")]
-    linux_idle::reap_inherited_children();
+    {
+        let args: Vec<_> = std::env::args().collect();
+        let restoring = args.get(1).is_some_and(|a| a == "--show-window");
+        if !restoring && !args.iter().any(|arg| arg == "--tray-fallback") {
+            if let Ok(runtime) = DesktopService::system() {
+                if args.iter().any(|a| a == "--silent-start")
+                    || runtime.ui_setting("silentStart") == true
+                {
+                    runtime.initialize_watch(&args);
+                    if let Some(watch) = runtime.watch_resume_arg() {
+                        linux_idle::start_tray(&watch);
+                    }
+                }
+            }
+        }
+        linux_exec::reap_inherited_children();
+    }
     let stop = Arc::new(AtomicBool::new(false));
     let shutdown = Arc::clone(&stop);
     let context = tauri::generate_context!();
+    #[cfg(windows)]
+    let Some((windows_runtime, was_shown)) = windows_tray::startup(&context.config().identifier) else {
+        return;
+    };
     #[cfg(any(windows, target_os = "linux"))]
     let context = {
         let mut context = context;
@@ -559,13 +585,19 @@ pub fn run() {
             desktop_open,
         ])
         .setup(move |app| {
+            #[cfg(not(windows))]
             let runtime = DesktopService::system()?;
+            #[cfg(windows)]
+            let runtime = windows_runtime?;
             app.manage(runtime.clone());
             let launch_state = LaunchState {
                 silent_start_requested: std::env::args().any(|arg| arg == "--silent-start"),
             };
             let should_stay_hidden =
                 launch_state.silent_start_requested || runtime.ui_setting("silentStart") == true;
+            #[cfg(target_os = "linux")]
+            let should_stay_hidden =
+                should_stay_hidden && std::env::args().nth(1).as_deref() != Some("--show-window");
 
             #[cfg(target_os = "macos")]
             let hide_dock = runtime.ui_setting("hideDockIcon") == true;
@@ -577,18 +609,10 @@ pub fn run() {
             #[cfg(any(windows, target_os = "linux"))]
             app.manage(TrayDeadline::default());
             #[cfg(windows)]
-            runtime.prepare_watch();
+            app.manage(windows_tray::Handoff::default());
             #[cfg(target_os = "linux")]
             {
-                let mut args = std::env::args().skip(1);
-                if !(args.next().as_deref() == Some("--silent-start")
-                    && args.next().as_deref() == Some("--resume-watch")
-                    && args
-                        .next()
-                        .is_some_and(|value| runtime.resume_watch(&value)))
-                {
-                    runtime.prepare_watch();
-                }
+                runtime.initialize_watch(&std::env::args().collect::<Vec<_>>());
                 linux_tray::install(app.handle().clone());
             }
             #[cfg(not(target_os = "linux"))]
@@ -647,6 +671,8 @@ pub fn run() {
                     }
                 })?;
 
+            #[cfg(windows)]
+            let should_stay_hidden = should_stay_hidden && !was_shown;
             if !should_stay_hidden {
                 restore_main_window(app.handle());
             }
@@ -696,6 +722,10 @@ pub fn run() {
             if matches!(event, tauri::RunEvent::Exit) {
                 shutdown.store(true, Ordering::Release);
                 if let Some(service) = app.try_state::<DesktopService>() {
+                    #[cfg(windows)]
+                    if app.state::<windows_tray::Handoff>().active() {
+                        return;
+                    }
                     service.close();
                 }
             }
