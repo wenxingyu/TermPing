@@ -369,8 +369,8 @@ async function checkHighDpi(browser, url) {
         assert(await page.evaluate(() => [...document.querySelectorAll('main, aside, .table-wrap')]
           .every(el => el.scrollWidth <= el.clientWidth + 1)), key + ' overflows at ' + scenario.dpr + 'x');
         const wrapped = await page.locator([
-          '.brand p', '.preferences div:has(> select) > label',
-          '.summary-settings .grid label', '.about-facts .font-semibold',
+          '.brand p', '.nav-item span', '.about-facts .uppercase', '.preferences div:has(> select) > label',
+          '.watch-options label > span', '.summary-settings .grid label', '.about-facts .font-semibold',
         ].join(', ')).evaluateAll(labels => labels.filter(label => {
           if (!label.offsetWidth) return false;
           const range = document.createRange();

@@ -199,7 +199,16 @@ select {
   position: relative;
   font-size: 15px;
 }
+.sidebar-shell:not(.folded):lang(en) {
+  width: 232px;
+}
+.sidebar-shell:not(.folded):lang(en) .nav-item {
+  padding-left: 12px;
+  gap: 10px;
+  font-size: 14px;
+}
 .nav-item svg {
+  flex: none;
   stroke-width: 1.8;
 }
 .nav-item:hover,
@@ -808,6 +817,9 @@ dialog .panel-head {
     width: 192px;
     --sidebar-inset: 11px;
   }
+  .sidebar-shell:not(.folded):lang(en) {
+    width: 218px;
+  }
   .nav-item {
     font-size: 14px;
     gap: 12px;
@@ -982,6 +994,9 @@ dialog .panel-head {
 .watch-options {
   margin: 14px 0;
 }
+.watch-options input {
+  width: clamp(6rem, 35%, 7rem);
+}
 .watch-options > *,
 .preferences div.space-y-2:has(> select) {
   display: flex;
@@ -1053,7 +1068,18 @@ dialog .panel-head {
     grid-template-columns: 12em minmax(0, 1fr);
   }
 }
-@media (min-width: 781px) {
+.about-project {
+  container-type: inline-size;
+}
+@container (min-width: 560px) and (max-width: 759px) {
+  .about-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .about-sources {
+    grid-area: 2 / 1 / 3 / -1;
+  }
+}
+@container (min-width: 760px) {
   .about-facts {
     grid-template-columns: minmax(max-content, 1fr) minmax(0, 1fr) minmax(max-content, 1fr);
   }

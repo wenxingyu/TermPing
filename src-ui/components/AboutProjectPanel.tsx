@@ -19,7 +19,7 @@ export default function AboutProjectPanel({ currentVersion, onUpdates }: Props) 
       subtitle={t('section.aboutProject.sub')}
       badge={<span className="status-pill is-on">{t('aboutProject.badge')}</span>}
     >
-      <div className="surface-card p-5">
+      <div className="surface-card p-5 about-project">
         <div className="space-y-5">
           <div>
             <p className="sidebar-kicker">{t('aboutProject.projectLabel')}</p>
@@ -38,7 +38,7 @@ export default function AboutProjectPanel({ currentVersion, onUpdates }: Props) 
               </div>
               <div className="mt-2 text-base font-semibold">{t('aboutProject.platformValue')}</div>
             </div>
-            <div className="surface-card-soft p-4">
+            <div className="surface-card-soft p-4 about-sources">
               <div className="text-[11px] uppercase tracking-[0.14em] text-muted">
                 {t('aboutProject.sourcesLabel')}
               </div>

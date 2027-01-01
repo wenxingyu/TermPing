@@ -65,13 +65,12 @@ export default function WatchPanel({ config, onUpdate, watch }: Props) {
           <div className="watch-options">
             {timings.map(([key, label, min, max]) => (
               <label key={key}>
-                {t(label)}
+                <span>{t(label)}</span>
                 <input
                   type="number"
                   min={min}
                   max={max}
                   step={100}
-                  className="w-28"
                   defaultValue={watch.options[key]}
                   onBlur={(event) => {
                     const input = event.currentTarget;
@@ -97,7 +96,6 @@ export default function WatchPanel({ config, onUpdate, watch }: Props) {
                     ui: { ...c.ui, watchLogRetentionDays: Number(e.target.value) || 7 },
                   }))
                 }
-                className="w-28"
               />
             </div>
           </div>
