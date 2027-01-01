@@ -1,11 +1,10 @@
 import { useRef, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { message, ask } from '@tauri-apps/plugin-dialog';
+import { message } from '@tauri-apps/plugin-dialog';
 import type { AppConfig } from '@/lib/types';
-import { hookStatus, openTarget } from '@/lib/desktop';
+import { openTarget } from '@/lib/desktop';
 import Panel from './ui/Panel';
-
-type WatchState = ReturnType<typeof import('@/hooks/useWatch').useWatch>;
+import WatchStatus, { type WatchState } from './WatchStatus';
 
 interface Props {
   config: AppConfig;
@@ -17,7 +16,6 @@ export default function WatchPanel({ config, onUpdate, watch }: Props) {
   const { t } = useTranslation();
   const logRef = useRef<HTMLPreElement>(null);
   const [openingLog, setOpeningLog] = useState(false);
-  const [checkingHooks, setCheckingHooks] = useState(false);
   const checkboxClass = 'check-toggle mt-0.5';
   const isEn = (config.ui.language || 'zh-CN').toLowerCase().startsWith('en');
   const timings = [
@@ -31,49 +29,6 @@ export default function WatchPanel({ config, onUpdate, watch }: Props) {
       logRef.current.scrollTop = logRef.current.scrollHeight;
     }
   }, [watch.logs]);
-
-  async function checkHooksBeforeStart() {
-    if (checkingHooks) return false;
-    setCheckingHooks(true);
-    try {
-      const status = await hookStatus();
-
-      const uninstalled: string[] = [];
-      if (status.claude && !status.claude.installed) uninstalled.push('Claude Code');
-      if (status.codex && !status.codex.installed) uninstalled.push('Codex');
-      if (status.gemini && !status.gemini.installed) uninstalled.push('Gemini CLI');
-
-      if (uninstalled.length === 0) return true;
-
-      const lang = config.ui.language || 'zh-CN';
-      const isEn = lang.toLowerCase().startsWith('en');
-
-      const title = isEn ? 'Hooks Not Configured' : 'Hooks 未配置';
-      const messageText = isEn
-        ? `${uninstalled.join(', ')} hooks are not installed.\n\nWatch mode may send inaccurate notifications (e.g., before task completion).\n\nRecommended: Install hooks for precise, event-driven notifications.\n\nContinue anyway?`
-        : `${uninstalled.join('、')} 的 hooks 尚未安装。\n\nWatch 模式可能发送不准确的通知（例如任务未完成就提醒）。\n\n建议：安装 hooks 以获得精确的事件驱动通知。\n\n仍要继续吗？`;
-
-      const confirmed = await ask(messageText, {
-        title,
-        kind: 'warning',
-        okLabel: isEn ? 'Continue' : '继续',
-        cancelLabel: isEn ? 'Cancel' : '取消',
-      });
-
-      return confirmed;
-    } catch {
-      return true; // Continue if check fails
-    } finally {
-      setCheckingHooks(false);
-    }
-  }
-
-  async function handleWatchStart() {
-    const shouldContinue = await checkHooksBeforeStart();
-    if (!shouldContinue) return;
-
-    await watch.start();
-  }
 
   async function handleOpenWatchLog() {
     if (openingLog) return;
@@ -98,7 +53,7 @@ export default function WatchPanel({ config, onUpdate, watch }: Props) {
   }
 
   return (
-    <Panel title={t('section.watch.title')} subtitle={t('section.watch.sub')}>
+    <Panel title={t('section.watch.title')} subtitle={t('section.watch.sub')} badge={<WatchStatus watch={watch} />}>
       <div className="grid grid-cols-2 gap-3">
         {/* Left: controls */}
         <div className="surface-card p-4 flex flex-col min-h-[320px]">
@@ -171,26 +126,6 @@ export default function WatchPanel({ config, onUpdate, watch }: Props) {
           </label>
           <div className="text-xs text-muted mt-1 leading-relaxed">{t('watch.confirmUsageHint')}</div>
 
-          {/* Start/Stop buttons */}
-          <div className="mt-3 flex items-center gap-2.5">
-            <button
-              onClick={handleWatchStart}
-              disabled={watch.busy || watch.enabled || checkingHooks}
-              className="px-3 py-2 rounded-xl border border-white/[0.14] bg-gradient-to-br from-accent to-accent2 text-white text-sm cursor-pointer disabled:opacity-50"
-            >
-              {checkingHooks ? (isEn ? 'Checking...' : '检查中...') : t('btn.watchStart')}
-            </button>
-            <button
-              onClick={() => watch.stop()}
-              disabled={watch.busy || !watch.enabled}
-              className="px-3 py-2 rounded-xl border border-white/[0.14] text-sm cursor-pointer disabled:opacity-50"
-              style={{
-                background: 'linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.018))',
-              }}
-            >
-              {t('btn.watchStop')}
-            </button>
-          </div>
           <details className="mt-4 text-xs text-muted leading-relaxed">
             <summary className="cursor-pointer">{isEn ? 'How Watch works' : '查看监听说明'}</summary>
             {config.ui.notificationMode === 'hooks' && <p className="mt-2">{t('watch.hooksModeHint')}</p>}

@@ -358,8 +358,10 @@ async function checkHighDpi(browser, url) {
     try {
       await page.locator('[data-panel]').first().waitFor();
       await checkSidebar(page);
-      for (const key of ['overview', ...chapters, 'watch']) {
+      for (const key of ['overview', ...chapters, 'watch', 'network']) {
         await navigate(page, key);
+        assert.equal(await page.locator('.watch-toggle').count(), key === 'system' ? 1 : 0);
+        assert.equal(await page.locator('.panel-head [role="status"].dot').count(), ['overview', 'watch'].includes(key) ? 1 : 0);
         const active = key === 'guide' ? '.nav-guide' : '[data-panel="' + key + '"]';
         await page.locator(active + '[aria-current]').waitFor();
         assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), scenario.theme);
@@ -432,6 +434,7 @@ async function checkAutomaticUpdate(browser, url) {
         assert.equal(await page.getByText('Download and verify', { exact: true }).count(), 0);
         assert.equal(await install.count(), 0);
       } else if (update === 'offline') {
+        await navigate(page, 'system');
         const toggle = page.locator('.watch-toggle input');
         await page.locator('.watch-toggle input:checked:enabled').waitFor();
         await page.locator('.watch-toggle label.switch').click();
@@ -447,10 +450,13 @@ async function checkAutomaticUpdate(browser, url) {
         await page.evaluate(() => { delete window.__desktopFixture.upcoming.desktop_notification_history; });
         await page.getByRole('button', { name: 'Retry', exact: true }).click();
         await page.getByText('91 total', { exact: false }).waitFor();
+        await navigate(page, 'system');
         assert.equal(await toggle.isChecked(), false);
         await page.locator('.watch-toggle label.switch').click();
         await navigate(page, 'network');
         await page.getByText(/Unable to check GitHub/).waitFor({ timeout: 18000 });
+        assert.equal(await install.count(), 0);
+        await navigate(page, 'system');
         await page.getByText('Watch status unknown').waitFor({ timeout: 14000 });
         await page.evaluate(() => window.__desktopFixture.emit('desktop-watch-status',
           { revision: 4, enabled: true, running: false, daemonReachable: false, lines: [] }));
@@ -458,7 +464,6 @@ async function checkAutomaticUpdate(browser, url) {
         assert.equal(await toggle.isChecked(), true);
         await page.locator('.watch-toggle label.switch').click();
         await page.locator('.watch-toggle input:not(:checked):enabled').waitFor();
-        assert.equal(await install.count(), 0);
       } else if (update === 'invalid') {
         await page.getByText(/signature verification failed/).waitFor();
         assert.equal(await install.count(), 0);
@@ -596,15 +601,19 @@ async function behavior(browser, url) {
   await page.waitForFunction(() => window.__desktopFixture.calls.some(({ command }) => command === 'desktop_watch_start'));
   await navigate(page, 'watch');
   await page.getByText('following fixture.jsonl', { exact: false }).waitFor();
-  await page.locator('.watch-toggle label.switch').first().click();
+  await navigate(page, 'system');
+  await page.locator('.watch-toggle label.switch').click();
   await page.waitForFunction(() => window.__desktopFixture.calls.some(({ command }) => command === 'desktop_watch_stop'));
   await page.evaluate(() => window.__desktopFixture.emit('desktop-watch-status', { revision: 2, enabled: false, running: false, daemonReachable: false, lines: ['[watch] Daemon unavailable'] }));
+  await navigate(page, 'watch');
   await page.getByText('Daemon unavailable', { exact: false }).waitFor();
   await page.locator('.watch-options input').first().fill('1800');
+  await navigate(page, 'system');
   await page.locator('.watch-toggle label.switch').click();
   await page.waitForFunction(() => window.__desktopFixture.calls.some(({ command, args }) =>
     command === 'desktop_watch_start' && args.options.intervalMs === 1800));
   await page.evaluate(() => window.__desktopFixture.emit('desktop-watch-status', { revision: 3, enabled: true, running: true, daemonReachable: true, lines: ['[watch] recovered'] }));
+  await navigate(page, 'watch');
   await page.getByText('[watch] recovered', { exact: false }).waitFor();
   actions.push('watch stopped, unavailable and recovered via desktop event');
   await navigate(page, 'overview');

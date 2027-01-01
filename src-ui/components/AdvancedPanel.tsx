@@ -1,9 +1,15 @@
 import { useTranslation } from 'react-i18next';
 import type { AppConfig } from '@/lib/types';
 import { setDockHidden } from '@/lib/window';
+import { useState } from 'react';
+import { ask } from '@tauri-apps/plugin-dialog';
+import { hookStatus } from '@/lib/desktop';
+import Switch from './ui/Switch';
+import WatchStatus, { type WatchState } from './WatchStatus';
 import Panel from './ui/Panel';
 
 interface Props {
+  watch: WatchState;
   config: AppConfig;
   onUpdate: (fn: (c: AppConfig) => AppConfig) => void;
   autostartEnabled: boolean;
@@ -14,6 +20,7 @@ interface Props {
 }
 
 export default function AdvancedPanel({
+  watch,
   config,
   onUpdate,
   autostartEnabled,
@@ -23,6 +30,51 @@ export default function AdvancedPanel({
   onAutostartChange,
 }: Props) {
   const { t } = useTranslation();
+  const [checkingHooks, setCheckingHooks] = useState(false);
+
+  async function checkHooksBeforeStart() {
+    if (checkingHooks) return false;
+    setCheckingHooks(true);
+    try {
+      const status = await hookStatus();
+
+      const uninstalled: string[] = [];
+      if (status.claude && !status.claude.installed) uninstalled.push('Claude Code');
+      if (status.codex && !status.codex.installed) uninstalled.push('Codex');
+      if (status.gemini && !status.gemini.installed) uninstalled.push('Gemini CLI');
+
+      if (uninstalled.length === 0) return true;
+
+      const lang = config.ui.language || 'zh-CN';
+      const isEn = lang.toLowerCase().startsWith('en');
+
+      const title = isEn ? 'Hooks Not Configured' : 'Hooks 未配置';
+      const messageText = isEn
+        ? `${uninstalled.join(', ')} hooks are not installed.\n\nWatch mode may send inaccurate notifications (e.g., before task completion).\n\nRecommended: Install hooks for precise, event-driven notifications.\n\nContinue anyway?`
+        : `${uninstalled.join('、')} 的 hooks 尚未安装。\n\nWatch 模式可能发送不准确的通知（例如任务未完成就提醒）。\n\n建议：安装 hooks 以获得精确的事件驱动通知。\n\n仍要继续吗？`;
+
+      const confirmed = await ask(messageText, {
+        title,
+        kind: 'warning',
+        okLabel: isEn ? 'Continue' : '继续',
+        cancelLabel: isEn ? 'Cancel' : '取消',
+      });
+
+      return confirmed;
+    } catch {
+      return true; // Continue if check fails
+    } finally {
+      setCheckingHooks(false);
+    }
+  }
+
+  async function handleWatchStart() {
+    const shouldContinue = await checkHooksBeforeStart();
+    if (!shouldContinue) return;
+
+    await watch.start();
+  }
+
   const checkboxClass = 'check-toggle mt-0.5';
   const autostartStatusLabel = autostartSupported
     ? autostartEnabled
@@ -35,6 +87,22 @@ export default function AdvancedPanel({
   return (
     <Panel title={t('section.advanced.title')} subtitle={t('section.advanced.sub')}>
       <div className="preferences space-y-4">
+        <div className="surface-card-soft p-4 space-y-2">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-sm">{t('ui.watchToggle')}</span>
+            <div className="watch-toggle">
+              <WatchStatus watch={watch} />
+              <Switch
+                label={t('ui.watchToggle')}
+                checked={watch.enabled}
+                disabled={watch.busy || checkingHooks}
+                onChange={() => void (watch.enabled ? watch.stop() : handleWatchStart())}
+              />
+            </div>
+          </div>
+          <p className="text-xs text-muted leading-relaxed">{t('advanced.watchHint')}</p>
+        </div>
+
         <div className="surface-card-soft p-4 space-y-2">
           <label className="flex items-start gap-3 cursor-pointer">
             <input

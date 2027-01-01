@@ -12,7 +12,7 @@ import { sendNativeDesktopNotification, type NativeNotificationPayload } from '@
 import { hideToTray, quitDesktop, revealMainWindow } from '@/lib/window';
 import type { EnvSetupStatus } from '@/lib/types';
 import Overview from '@/components/Overview';
-import { PageContext } from '@/components/ui/Panel';
+import { PageIconContext } from '@/components/ui/Panel';
 import Sidebar, { pageIcons } from '@/components/Sidebar';
 import ChannelsPanel from '@/components/ChannelsPanel';
 import SourcesPanel from '@/components/SourcesPanel';
@@ -403,8 +403,8 @@ export default function App() {
             <span className="mt-0.5 text-yellow-400">⚠</span>
             <span className="flex-1 text-yellow-200/90">
               {(config.ui.language || 'zh-CN').toLowerCase().startsWith('en')
-                ? `${(showHooksBanner as string[]).join(', ')} hook${(showHooksBanner as string[]).length > 1 ? 's are' : ' is'} not installed. Enable Watch for file-based alerts from Claude, Codex and Gemini. Other tools require their integrations. Go to Integrations → Hooks to install.`
-                : `${(showHooksBanner as string[]).join('、')} 的 hook 未安装。开启监听后可通过会话文件接收 Claude、Codex 和 Gemini 的提醒。其他工具需安装对应集成。请前往「工具集成」安装。`}
+                ? `${(showHooksBanner as string[]).join(', ')} hook${(showHooksBanner as string[]).length > 1 ? 's are' : ' is'} not installed. Enable file watching in Preferences for file-based alerts from Claude, Codex and Gemini. Other tools require their integrations. Go to Integrations → Hooks to install.`
+                : `${(showHooksBanner as string[]).join('、')} 的 hook 未安装。在「系统设置」开启「文件监听」后可通过会话文件接收 Claude、Codex 和 Gemini 的提醒。其他工具需安装对应集成。请前往「工具集成」安装。`}
             </span>
             <button
               onClick={handleDismissHooksBanner}
@@ -422,17 +422,9 @@ export default function App() {
           </div>
         )}
         <div className={activePanel === 'guide' ? 'content-inner quick-start-layout' : 'content-inner'}>
-          <PageContext.Provider value={{
-            Icon: pageIcons[activePanel as keyof typeof pageIcons],
-            running: watch.running,
-            enabled: watch.enabled,
-            stale: watch.stale,
-            busy: watch.busy,
-            failed: watch.failed,
-            toggle: () => void (watch.enabled ? watch.stop() : watch.start()),
-          }}>
+          <PageIconContext.Provider value={pageIcons[activePanel as keyof typeof pageIcons]}>
             {activePanel === 'overview' && (
-              <Overview config={config} navigate={navigateToPanel} showTest={showTest} setShowTest={setShowTest} flush={flush}/>
+              <Overview watch={watch} config={config} navigate={navigateToPanel} showTest={showTest} setShowTest={setShowTest} flush={flush}/>
             )}
             {activePanel === 'guide' && (
               <QuickStartCard
@@ -463,6 +455,7 @@ export default function App() {
             )}
             {activePanel === 'system' && (
               <AdvancedPanel
+                watch={watch}
                 config={config}
                 onUpdate={update}
                 autostartEnabled={startupStatus?.autostartEnabled ?? config.ui.autostart}
@@ -478,7 +471,7 @@ export default function App() {
             {activePanel === 'about-project' && (
               <AboutProjectPanel currentVersion={VERSION} onUpdates={() => navigateToPanel('network')} />
             )}
-          </PageContext.Provider>
+          </PageIconContext.Provider>
         </div>
       </main>
       {showCloseDialog && (

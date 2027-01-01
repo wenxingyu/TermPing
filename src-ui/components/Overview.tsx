@@ -16,6 +16,7 @@ import { desktopInvoke, withDeadline, DesktopError } from '@/lib/desktop';
 import { CHANNELS, SOURCES, type AppConfig } from '@/lib/types';
 import ChannelIcon from './ui/ChannelIcon';
 import Dialog from './ui/Dialog';
+import WatchStatus, { type WatchState } from './WatchStatus';
 import Panel from './ui/Panel';
 import SourceLogo from './ui/SourceLogo';
 import TestPanel from './TestPanel';
@@ -87,6 +88,7 @@ function NotificationContent({ id, complete }: { id: number; complete: boolean }
 }
 
 interface Props {
+  watch: WatchState;
   config: AppConfig;
   navigate: (id: string) => void;
   showTest: boolean;
@@ -116,7 +118,7 @@ function Trend({ values }: { values: number[] }) {
   );
 }
 
-export default function Overview({ config, navigate, showTest, setShowTest, flush }: Props) {
+export default function Overview({ watch, config, navigate, showTest, setShowTest, flush }: Props) {
   const { t, i18n } = useTranslation();
   const [rows, setRows] = useState<Delivery[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -186,7 +188,7 @@ export default function Overview({ config, navigate, showTest, setShowTest, flus
   );
 
   return (
-    <Panel title={t('nav.overview')} subtitle={t('overview.sub')}>
+    <Panel title={t('nav.overview')} subtitle={t('overview.sub')} badge={<WatchStatus watch={watch} />}>
       <div className="metrics">
         {metrics.map(([key, Icon, color], i) => (
           <div className={`metric ${color}`} key={key}>
