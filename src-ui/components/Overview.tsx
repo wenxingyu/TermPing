@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { createElement, type ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Bell,
@@ -34,9 +34,35 @@ interface Delivery {
 interface Content {
   title: string;
   body: string;
+  markdown?: MarkdownNode[];
 }
 
-function NotificationContent({ id }: { id: number }) {
+type MarkdownNode = string | { tag: string; start?: number; children: MarkdownNode[] };
+
+// No HTML injection, arbitrary elements, resource URLs or event attributes.
+const elements = new Set(['p', 'h4', 'pre', 'blockquote', 'ul', 'li', 'strong', 'em', 'del', 'code', 'span']);
+function markdown(nodes: MarkdownNode[]): ReactNode {
+  return nodes.map((node, key) => {
+    if (typeof node === 'string') return node;
+    const { tag, children } = node;
+    if (tag === 'table') {
+      const rows = children.map((row, i) => {
+        if (typeof row === 'string') return null;
+        const Cell = row.tag === 'thead' ? 'th' : 'td';
+        return <tr key={i}>{row.children.map((cell, j) =>
+          <Cell key={j}>{typeof cell === 'string' ? cell : markdown(cell.children)}</Cell>
+        )}</tr>;
+      });
+      return <div key={key} className="table-scroll"><table><thead>{rows[0]}</thead><tbody>{rows.slice(1)}</tbody></table></div>;
+    }
+    if (tag === 'hr') return <hr key={key} />;
+    if (tag === 'ol') return <ol start={node.start} key={key}>{markdown(children)}</ol>;
+    if (tag === 'label') return <span className="reference" key={key}>{markdown(children)}</span>;
+    return createElement(elements.has(tag) ? tag : 'span', { key }, markdown(children));
+  });
+}
+
+function NotificationContent({ id, complete }: { id: number; complete: boolean }) {
   const { t } = useTranslation();
   const [content, setContent] = useState<Content | null | 'error'>();
   useEffect(() => {
@@ -53,7 +79,9 @@ function NotificationContent({ id }: { id: number }) {
   return (
     <section className="delivery-content">
       {content.title && <h3 className="font-semibold">{content.title}</h3>}
-      {content.body && <p>{content.body}</p>}
+      {content.body && (complete && content.markdown?.length
+        ? <div className="reply-markdown">{markdown(content.markdown)}</div>
+        : <p>{content.body}</p>)}
     </section>
   );
 }
@@ -326,7 +354,7 @@ export default function Overview({ config, navigate, showTest, setShowTest, flus
             <br />
             {new Date(selected.at).toLocaleString(i18n.language)} · {t('overview.elapsed')} {duration(selected.duration)}
           </p>
-          <NotificationContent key={selected.id} id={selected.id} />
+          <NotificationContent key={selected.id} id={selected.id} complete={selected.kind === 'complete'} />
           {selected.results.map((r, i) => (
             <div className="setting-row" key={i}>
               <ChannelIcon channel={r.channel} />

@@ -26,6 +26,8 @@ termping hooks install --target codex
 
 「通知概览」显示近 24 小时内最近 500 条投递记录。点击可查看标题、正文和各通道的发送结果。标题和正文默认以明文保存在本机数据目录的 `daemon/history.sqlite3`，可能包含敏感信息。在「系统设置」中关闭「保存通知内容」后，新记录仅保留投递元数据。每次写入时清理过期和超量记录。
 
+Windows 完成弹窗支持 Markdown 标题、加粗、列表和代码样式。Windows 和 Linux 的完成卡片最多预览约 320 个字符，实际可见行数取决于屏幕空间。开启「保存通知内容」后，可在「通知概览」中点击完成记录查看已保存的正文，包括表格、引用和代码块。链接和图片只显示文字，不加载外部资源。
+
 可用 `termping watch --sources codex` 监听历史会话文件，用 `termping daemon start` 启用持久化队列。Windows 文件名为 `termping.exe`。
 
 ## 提示音和 Linux 桌面卡片

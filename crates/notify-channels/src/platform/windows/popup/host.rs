@@ -436,6 +436,7 @@ mod tests {
         Notice {
             protocol: PROTOCOL,
             card: DesktopCard {
+                styles: Vec::new(),
                 heading: format!("任务 {id}"),
                 context: "示例项目".into(),
                 result: "第一行\n第二行".into(),
@@ -489,6 +490,22 @@ mod tests {
                     assert!(card.divider < card.action_bounds.top);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn markdown_preview_wraps_without_overlapping_the_footer() {
+        let mut msg = message(1);
+        (msg.card.result, msg.card.styles) = crate::markdown::preview(
+            "## 检查完成\n- **通过** `cargo test`\n- 第二项\n- 第三项\n- 第四项\n- 第五项\n- 第六项\n- 第七项\n- 第八项\n- 第九项",
+        );
+        for dpi in [96, 120, 144, 192] {
+            let card = unsafe { CardWindow::new(&msg, rect(0, 0, 1920, 1080), dpi).unwrap() };
+            let runs = &card.text[2..card.text.len() - 1];
+            assert!(runs.iter().any(|run| run.font == card._fonts[4].0));
+            assert!(runs.iter().any(|run| run.font == card._fonts[5].0));
+            assert!(runs.iter().all(|run| run.bounds.bottom < card.divider));
+            assert_eq!(runs.last().unwrap().value.last(), Some(&('…' as u16)));
         }
     }
 

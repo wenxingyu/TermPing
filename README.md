@@ -26,6 +26,8 @@ Set up a destination in Channels, choose a tool and threshold in Sources, then s
 
 Overview shows up to 500 deliveries from the last 24 hours. Select a row to see the title, message and channel results. Titles and messages may contain sensitive information and are saved in plain text in the local `daemon/history.sqlite3` by default. Turn off **Save notification content** in system settings to store only metadata for future deliveries. Each new record triggers cleanup of expired and excess rows.
 
+Windows completion cards style Markdown headings, bold text, lists and code. Windows and Linux cards preview up to about 320 characters, subject to available screen space. With **Save notification content** enabled, open a completion in Overview to read its saved text with tables, quotes and code blocks. Links and images display as text without loading external resources.
+
 For watching existing session files, use `termping watch --sources codex`. To enable persistent queuing, run `termping daemon start`. On Windows, the executable is `termping.exe`.
 
 ## Sounds and Linux desktop cards

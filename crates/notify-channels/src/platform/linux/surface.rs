@@ -321,6 +321,15 @@ pub(super) fn draw(
     }
     let card = &notice.card;
     let colors = appearance::palette(notice.dark, notice.kind, |c| c);
+    // Both the result and the optional task can reach their line limits.
+    // Reserve the header, paragraph gaps and footer before painting.
+    let canvas_height = px(appearance::HEADER_DIVIDER + 96)
+        + px(appearance::body_limit(notice.kind, false))
+        + if card.prompt.is_empty() {
+            0
+        } else {
+            px(appearance::body_limit(notice.kind, true))
+        };
     let mut p = Painter {
         // System fonts remain available for characters outside the subset.
         fonts: FontSystem::new_with_fonts(bundled_fonts()),
@@ -330,7 +339,7 @@ pub(super) fn draw(
         // against black before clipping produces isolated discolored pixels.
         pixels: (0xff000000 | colors.border)
             .to_le_bytes()
-            .repeat((width * px(400)) as usize),
+            .repeat((width * canvas_height) as usize),
     };
     let font = |size, line, weight| Font {
         size: px(size),
@@ -350,7 +359,12 @@ pub(super) fn draw(
     let radius = px(appearance::RADIUS);
     let stroke = px(1);
     p.rounded(
-        Rect(stroke, stroke, width - 2 * stroke, px(400) - 2 * stroke),
+        Rect(
+            stroke,
+            stroke,
+            width - 2 * stroke,
+            canvas_height - 2 * stroke,
+        ),
         radius - stroke,
         colors.surface,
     );
@@ -386,7 +400,7 @@ pub(super) fn draw(
             continue;
         }
         let top = bottom.max(px(appearance::HEADER_DIVIDER)) + px(10);
-        let limit = (available - top - px(66)).min(px(104));
+        let limit = (available - top - px(66)).min(px(appearance::body_limit(notice.kind, task)));
         let (left, font, color) = if task {
             (pad + px(32), small, colors.muted)
         } else {

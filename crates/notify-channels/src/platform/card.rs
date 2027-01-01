@@ -131,6 +131,8 @@ pub(crate) struct DesktopCard {
     pub(crate) heading: String,
     pub(crate) context: String,
     pub(crate) result: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) styles: Vec<(usize, crate::markdown::Style)>,
     pub(crate) prompt: String,
     pub(crate) duration: String,
     pub(crate) english: bool,
@@ -157,6 +159,7 @@ impl DesktopCard {
                 heading,
                 context,
                 result,
+                styles: Vec::new(),
                 prompt: String::new(),
                 duration,
                 english,
@@ -166,6 +169,7 @@ impl DesktopCard {
             heading: note.task.title.clone(),
             context: String::new(),
             result,
+            styles: Vec::new(),
             prompt: completion_preview(&note.task.user_text, 65),
             duration,
             english,
@@ -173,11 +177,13 @@ impl DesktopCard {
     }
 
     pub(crate) fn for_popup(note: &Notification, settings: &Settings) -> Self {
-        let mut card = Self::with_result(
-            note,
-            desktop_english(settings),
-            popup_preview(&note.task.output),
-        );
+        let (result, styles) = if note.kind == NotificationKind::Complete {
+            crate::markdown::preview(&note.task.output)
+        } else {
+            (popup_preview(&note.task.output), Vec::new())
+        };
+        let mut card = Self::with_result(note, desktop_english(settings), result);
+        card.styles = styles;
         let source = super::super::source_name(&note.source);
         let project = note
             .cwd

@@ -727,8 +727,14 @@ impl DesktopService {
     }
 
     pub fn notification_content(&self, id: i64) -> Result<Option<Value>> {
-        notify_daemon::history::content(&self.0.paths.data_dir.join("daemon"), id)
-            .map_err(DesktopError::io)
+        let mut content = notify_daemon::history::content(&self.0.paths.data_dir.join("daemon"), id)
+            .map_err(DesktopError::io)?;
+        if let Some(row) = &mut content {
+            if let Some(body) = row["body"].as_str() {
+                row["markdown"] = json!(notify_channels::markdown_document(body));
+            }
+        }
+        Ok(content)
     }
 
     pub fn notification_history(&self) -> Result<Vec<Value>> {

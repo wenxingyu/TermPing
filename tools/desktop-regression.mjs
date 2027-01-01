@@ -199,7 +199,11 @@ function fixture({ initial, scenario }) {
       }
       case 'desktop_watch_stop': return applyWatch(false);
       case 'desktop_notification_content': return args.id === 3
-        ? { title: 'Build report', body: 'Line one\nLine two <script>literal</script>' } : null;
+        ? { title: 'Build report', body: 'Line one\nLine two <script>literal</script>', markdown: [
+          { tag: 'p', children: [{ tag: 'strong', children: ['Line one'] }, '\nLine two <script>literal</script>'] },
+          { tag: 'ul', children: [{ tag: 'li', children: [{ tag: 'code', children: ['cargo test'] }] }] },
+          { tag: 'table', children: ['thead', 'tr'].map(tag => ({ tag, children: [{ tag: 'td', children: [tag] }] })) },
+        ] } : null;
       case 'desktop_notification_history': return Array.from({ length: scenario.update === 'offline' ? 91 : 18 }, (_, id) => ({
         id, at: now - id * 2670000, duration: (id+1)*74000, test: false, origin: id%3 ? 'hook' : 'watch',
         kind: id === 2 ? 'confirm' : 'complete', source: ['claude','codex','gemini','opencode'][id%4],
@@ -612,6 +616,10 @@ async function behavior(browser, url) {
   await page.locator('tbody tr').click();
   await page.getByText('Rejected', {exact:true}).waitFor();
   await page.getByText('Build report', { exact: true }).waitFor();
+  assert.equal(await page.locator('.reply-markdown strong').textContent(), 'Line one');
+  assert.equal(await page.locator('.reply-markdown li code').textContent(), 'cargo test');
+  assert.equal(await page.locator('.reply-markdown tbody td').textContent(), 'tr');
+  assert.equal(await page.locator('.reply-markdown script, .reply-markdown img').count(), 0);
   assert.equal(await page.locator('.delivery-content p').textContent(), 'Line one\nLine two <script>literal</script>');
   await page.keyboard.press('Escape');
   await page.locator('.toolbar .primary').click();

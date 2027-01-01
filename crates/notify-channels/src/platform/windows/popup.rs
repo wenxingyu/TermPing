@@ -23,6 +23,7 @@ use windows_sys::{
 
 mod host;
 mod resolution;
+mod rich;
 mod surface;
 pub(super) use host::forward;
 pub use host::sync_popup_theme;
@@ -133,6 +134,18 @@ struct Font(HFONT);
 
 impl Font {
     unsafe fn new(px: i32, weight: u32, english: bool) -> Self {
+        Self::face(
+            px,
+            weight,
+            if english {
+                w!("Segoe UI")
+            } else {
+                w!("Microsoft YaHei UI")
+            },
+        )
+    }
+
+    unsafe fn face(px: i32, weight: u32, face: *const u16) -> Self {
         Self(CreateFontW(
             -px,
             0,
@@ -147,11 +160,7 @@ impl Font {
             0,
             ANTIALIASED_QUALITY as u32,
             0,
-            if english {
-                w!("Segoe UI")
-            } else {
-                w!("Microsoft YaHei UI")
-            },
+            face,
         ))
     }
 }
@@ -304,7 +313,7 @@ struct CardWindow {
     text: Vec<Text>,
     painted: Cell<bool>,
     // Each Text stores the handle of one of these fonts.
-    _fonts: [Font; 4],
+    _fonts: [Font; 6],
 }
 
 impl CardWindow {
@@ -319,7 +328,9 @@ impl CardWindow {
             Font::new(px(12), FW_NORMAL, card.english),
             Font::new(px(12), FW_SEMIBOLD, card.english),
         ];
-        if [heading.0, body.0, small.0, button.0]
+        let bold = Font::new(px(14), FW_BOLD, card.english);
+        let code = Font::face(px(14), FW_NORMAL, w!("Consolas"));
+        if [heading.0, body.0, small.0, button.0, bold.0, code.0]
             .iter()
             .any(|font| font.is_null())
         {
@@ -366,7 +377,8 @@ impl CardWindow {
                 continue;
             }
             let top = bottom.max(px(appearance::HEADER_DIVIDER)) + px(10);
-            let max_height = (available_height - top - px(66)).clamp(0, px(104));
+            let max_height = (available_height - top - px(66))
+                .clamp(0, px(appearance::body_limit(notice.kind, is_task)));
             if max_height < px(18) {
                 break;
             }
@@ -383,6 +395,17 @@ impl CardWindow {
             } else {
                 pad
             };
+            if !is_task && !card.styles.is_empty() {
+                bottom = rich::layout(
+                    dc,
+                    card,
+                    rect(left, top, right, top + max_height),
+                    dpi,
+                    [&body, &bold, &code, &small],
+                    &mut text,
+                );
+                continue;
+            }
             // Lay out each paragraph independently. DrawText otherwise merges
             // the remaining newlines into the last visible row when clipped.
             let limit = top + max_height;
@@ -459,7 +482,7 @@ impl CardWindow {
             kind: notice.kind,
             text,
             painted: Cell::new(false),
-            _fonts: [heading, body, small, button],
+            _fonts: [heading, body, small, button, bold, code],
         })
     }
 
@@ -515,7 +538,10 @@ impl CardWindow {
             );
         }
         for text in &self.text {
-            let color = if text.font == self._fonts[2].0 {
+            let color = if text.font == self._fonts[5].0 {
+                rounded(dc, text.bounds, px(4), palette.tile);
+                palette.text
+            } else if text.font == self._fonts[2].0 {
                 palette.muted
             } else if text.font == self._fonts[1].0 {
                 palette.body

@@ -748,13 +748,46 @@ dialog .panel-head {
   -webkit-user-select: text;
   overflow-wrap: anywhere;
 }
-.delivery-content p {
+.delivery-content > p, .reply-markdown {
   margin-top: 6px;
   white-space: pre-wrap;
   line-height: 1.65;
   max-height: 34vh;
   overflow-y: auto;
 }
+.reply-markdown {
+  padding-right: 6px;
+  white-space: normal;
+}
+.reply-markdown :where(p, li, td, th) { white-space: pre-wrap; }
+.reply-markdown :where(p, ul, ol, pre, blockquote, hr, .table-scroll) { margin-block: 0.55em; }
+.reply-markdown :where(h4, strong, th) { font-weight: 650; }
+.reply-markdown h4 { font-size: 1.08em; margin-top: 0.85em; }
+.reply-markdown > :first-child { margin-top: 0; }
+.reply-markdown ul { list-style: disc; }
+.reply-markdown ol { list-style: decimal; }
+.reply-markdown :where(ul, ol) { padding-inline-start: 1.5em; }
+.reply-markdown li::marker { color: var(--accent); }
+.reply-markdown li > :where(ul, ol, p) { margin-block: 0.15em; }
+.reply-markdown blockquote { border-left: 3px solid var(--accent); padding-left: 12px; color: var(--muted); }
+.reply-markdown :where(pre, code) {
+  font: 0.94em/1.6 ui-monospace, Consolas, monospace;
+  background: var(--surface-ink);
+  border-radius: 5px;
+  padding: 2px 4px;
+}
+.reply-markdown pre {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  overflow-x: auto;
+  white-space: pre;
+}
+.reply-markdown .reference { color: var(--accent); }
+.reply-markdown .table-scroll { overflow-x: auto; }
+.reply-markdown table { width: 100%; border-collapse: collapse; }
+.reply-markdown table :is(th, td) { height: auto; border: 1px solid var(--border); padding: 5px 9px; text-align: left; }
+.reply-markdown th { background: var(--surface-ink); }
+.reply-markdown hr { border-color: var(--border); }
 .actions {
   justify-content: end;
   margin-top: 16px;

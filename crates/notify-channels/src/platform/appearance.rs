@@ -7,6 +7,15 @@ pub(crate) const RADIUS: i32 = 14;
 pub(crate) const HEADER_DIVIDER: i32 = 64;
 pub(crate) const GAP: i32 = 12;
 
+// Allow eight 20px lines with 4px paragraph gaps for completion previews.
+pub(crate) fn body_limit(kind: NotificationKind, task: bool) -> i32 {
+    if kind == NotificationKind::Complete && !task {
+        188
+    } else {
+        104
+    }
+}
+
 pub(crate) fn icon_size(source: &str) -> i32 {
     if source == "claude" {
         24
@@ -126,6 +135,7 @@ mod tests {
     #[test]
     fn footer_uses_local_completion_event_time_only_for_completed_tasks() {
         let mut card = DesktopCard {
+            styles: Vec::new(),
             heading: String::new(),
             context: String::new(),
             result: String::new(),

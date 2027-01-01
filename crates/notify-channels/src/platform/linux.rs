@@ -166,6 +166,7 @@ mod tests {
     fn card_buttons_follow_focus_setting_and_stay_inside_image() {
         let mut notice = Notice {
             card: DesktopCard {
+                styles: Vec::new(),
                 heading: "Build complete".into(),
                 context: "demo".into(),
                 prompt: String::new(),
@@ -180,6 +181,17 @@ mod tests {
             seconds: 0,
             workspace: None,
         };
+        // A long completion and task together exceed the old 400px canvas.
+        notice.card.result = "Result line\n".repeat(12);
+        notice.card.prompt = "Task line\n".repeat(8);
+        let tall = surface::draw(&notice, 96, (1920, 1080), false).unwrap();
+        assert!(tall.height > 400);
+        assert_eq!(
+            tall.pixels.len(),
+            usize::from(tall.width) * usize::from(tall.height) * 4
+        );
+        notice.card.result = "Checks passed".into();
+        notice.card.prompt.clear();
         for focus in [false, true] {
             notice.workspace = focus.then_some(Workspace {
                 target: None,

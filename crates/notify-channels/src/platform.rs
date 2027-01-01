@@ -642,7 +642,7 @@ mod tests {
         let card = DesktopCard::for_popup(&note, &settings);
         assert_eq!(card.heading, "Check the installer");
         assert_eq!(card.context, "project");
-        assert_eq!(card.result, "First line\nSecond line");
+        assert_eq!(card.result, "First line\n• Second line");
         assert!(card.prompt.is_empty());
         note.task.user_text.clear();
         note.session_title.clear();
@@ -761,6 +761,6 @@ mod tests {
         let card = DesktopCard::for_popup(&note, &settings);
         assert!(card.heading.ends_with('…'));
         assert!(card.context.is_empty());
-        assert!(card.result.encode_utf16().count() <= 120);
+        assert!((121..=320).contains(&card.result.encode_utf16().count()));
     }
 }
