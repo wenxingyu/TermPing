@@ -142,6 +142,11 @@ fn new_and_rotated_codex_jsonl_follow_identity_even_if_paths_are_reused() {
     options.codex_home = Some(temp.path().to_owned());
     let path = temp.path().join("sessions/live.jsonl");
     let rolled = path.with_file_name("renamed.jsonl");
+    fs::write(
+        temp.path().join("session_index.jsonl"),
+        r#"{"id":"original","thread_name":"Watch title"}"#,
+    )
+    .unwrap();
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(&path, b"").unwrap();
     let mut engine = Engine::new(options);
@@ -157,6 +162,7 @@ fn new_and_rotated_codex_jsonl_follow_identity_even_if_paths_are_reused() {
     let first = engine.update(delta(&[&path]), 2100);
     assert_eq!(output(&first.events), ["original done"]);
     assert_eq!(first.events.last().unwrap().session_id, "original");
+    assert_eq!(first.events.last().unwrap().session_title, "Watch title");
     assert_eq!(
         first.events.last().unwrap().extensions["codex_desktop"],
         true
@@ -176,6 +182,7 @@ fn new_and_rotated_codex_jsonl_follow_identity_even_if_paths_are_reused() {
     let result = engine.update(delta(&[&path]), 2300);
     assert_eq!(output(&result.events), ["replaced done"]);
     assert_eq!(result.events.last().unwrap().session_id, "replaced");
+    assert!(result.events.last().unwrap().session_title.is_empty());
     fs::remove_file(path).unwrap();
     assert!(output(&engine.update(scan(), 2400).events).is_empty());
 }

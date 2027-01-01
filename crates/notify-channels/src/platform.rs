@@ -636,7 +636,7 @@ mod tests {
         assert_eq!(card.duration, "10m 0s");
 
         note.origin = Origin::Watch;
-        note.task.user_text = "Check the installer".into();
+        note.task.user_text = "Private prompt".into();
         note.session_title = "Check the installer".into();
         note.task.output = "**First line**\n\n- Second line".into();
         let card = DesktopCard::for_popup(&note, &settings);
@@ -644,8 +644,20 @@ mod tests {
         assert_eq!(card.context, "project");
         assert_eq!(card.result, "First line\n• Second line");
         assert!(card.prompt.is_empty());
-        note.task.user_text.clear();
+        assert_eq!(desktop_titles(&settings, &note).0, "Check the installer");
         note.session_title.clear();
+        note.origin = Origin::Hook;
+        let card = DesktopCard::for_popup(&note, &settings);
+        assert_eq!(card.heading, "project");
+        assert!(card.context.is_empty() && card.prompt.is_empty());
+        assert_eq!(desktop_titles(&settings, &note).0, "project");
+        assert_eq!(crate::history_content(&note, &settings).0, "project");
+        note.cwd = None;
+        let card = DesktopCard::for_popup(&note, &settings);
+        assert_eq!(card.heading, "Codex completed");
+        assert_eq!(desktop_titles(&settings, &note).0, "Codex completed");
+        note.cwd = Some(PathBuf::from("project"));
+        note.task.user_text.clear();
         note.kind = NotificationKind::Error;
         note.task.output = "**Something went wrong**".into();
         let card = DesktopCard::for_popup(&note, &settings);

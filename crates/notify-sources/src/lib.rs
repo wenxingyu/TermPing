@@ -10,7 +10,9 @@ pub use adapter::{
     adapter, adapters, Configuration, HookStatus, InstallContext, Installation, Platform,
     SourceAdapter, Transport,
 };
-pub use adapters::codex::WatchOptions as CodexWatchOptions;
+pub use adapters::codex::{
+    session_titles as codex_session_titles, WatchOptions as CodexWatchOptions,
+};
 pub use adapters::deepseek::mount as mount_deepseek_desktop;
 pub use adapters::maintenance::managed_hook_context;
 pub use claim::{Claim, ClaimOutcome, ClaimStore};

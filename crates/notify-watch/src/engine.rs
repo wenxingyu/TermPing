@@ -252,6 +252,24 @@ impl Engine {
         update
             .events
             .extend(self.sessions.flush(now).into_iter().map(core_event));
+        if let Some(home) = &self.options.codex_home {
+            // Read once per batch, only when a completion needs a title.
+            let mut titles = None;
+            for event in &mut update.events {
+                if event.source == "codex"
+                    && matches!(event.kind, notify_types::EventKind::TaskCompleted(_))
+                    && event.session_title.is_empty()
+                    && !event.session_id.is_empty()
+                {
+                    let index = titles.get_or_insert_with(|| {
+                        notify_sources::codex_session_titles(home).collect::<HashMap<_, _>>()
+                    });
+                    if let Some(title) = index.get(&event.session_id) {
+                        event.session_title.clone_from(title);
+                    }
+                }
+            }
+        }
         update.normalize_time += start.elapsed();
         self.started = true;
         update

@@ -1308,7 +1308,7 @@ fn claude_notification_hook_maps_user_input_prompts_to_needs_input() {
 }
 
 #[test]
-fn codex_stop_uses_only_the_current_turn_prompt_for_desktop_titles() {
+fn codex_stop_keeps_session_title_separate_from_current_turn_prompt() {
     let root = tempfile::tempdir().unwrap();
     let ctx = context(root.path(), Platform::current());
     let transcript = root.path().join("codex.jsonl");
@@ -1340,6 +1340,23 @@ fn codex_stop_uses_only_the_current_turn_prompt_for_desktop_titles() {
         )
         .unwrap()
     };
+    assert!(stop("new").session_title.is_empty());
+    let home = ctx.home.join(".codex");
+    fs::create_dir_all(&home).unwrap();
+    fs::write(
+        home.join("session_index.jsonl"),
+        concat!(
+            r#"{"id":"s","thread_name":"Old title"}"#,
+            "\n",
+            r#"{"id":"s","thread_name":"  构建检查  "}"#,
+            "\n",
+            r#"{"id":"other","thread_name":"Other project"}"#,
+            "\n",
+            r#"{"id":"s","thread_name":"unfinished"#,
+        ),
+    )
+    .unwrap();
+    assert_eq!(stop("new").session_title, "构建检查");
     assert_eq!(stop("new").user_text, "检查打包");
     assert_eq!(stop("unknown").user_text, "");
 }

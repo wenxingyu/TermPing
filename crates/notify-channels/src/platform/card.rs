@@ -14,6 +14,31 @@ fn is_claude_completion(note: &Notification) -> bool {
         && matches!(note.origin, Origin::Hook | Origin::Watch)
 }
 
+fn codex_heading(note: &Notification, project: &str, english: bool) -> String {
+    let session = completion_preview(&note.session_title, 40);
+    if !session.is_empty() {
+        return session;
+    }
+    if !project.is_empty() {
+        return project.to_owned();
+    }
+    if english {
+        "Codex completed"
+    } else {
+        "Codex 已完成"
+    }
+    .into()
+}
+
+fn project_name(note: &Notification) -> String {
+    note.cwd
+        .as_deref()
+        .filter(|_| note.origin != Origin::Cli)
+        .and_then(Path::file_name)
+        .map(|name| completion_preview(&name.to_string_lossy(), 40))
+        .unwrap_or_default()
+}
+
 fn claude_status(kind: NotificationKind, english: bool) -> &'static str {
     match (kind, english) {
         (NotificationKind::Complete, false) => "Claude 已完成",
@@ -120,7 +145,12 @@ pub(crate) fn desktop_titles(settings: &Settings, note: &Notification) -> (Strin
                     )
                 })
                 .unwrap_or_default();
-            (note.task.title.clone(), duration)
+            let title = if note.source == "codex" && note.origin != Origin::Cli {
+                codex_heading(note, &project_name(note), english)
+            } else {
+                note.task.title.clone()
+            };
+            (title, duration)
         }
     }
 }
@@ -185,13 +215,18 @@ impl DesktopCard {
         let mut card = Self::with_result(note, desktop_english(settings), result);
         card.styles = styles;
         let source = super::super::source_name(&note.source);
-        let project = note
-            .cwd
-            .as_deref()
-            .filter(|_| note.origin != Origin::Cli)
-            .and_then(Path::file_name)
-            .map(|name| completion_preview(&name.to_string_lossy(), 40))
-            .unwrap_or_default();
+        let project = project_name(note);
+        if note.source == "codex"
+            && note.origin != Origin::Cli
+            && note.kind == NotificationKind::Complete
+        {
+            card.heading = codex_heading(note, &project, card.english);
+            if project != card.heading {
+                card.context = project;
+            }
+            card.prompt.clear();
+            return card;
+        }
         if matches!(note.source.as_str(), "claude" | "codex") && note.origin != Origin::Cli {
             let task = completion_preview(&note.task.user_text, 40);
             let session = completion_preview(&note.session_title, 40);

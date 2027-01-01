@@ -5,7 +5,7 @@ resolver = "2"
 
 [package]
 name = "termping-desktop"
-version = "3.1.22"
+version = "3.1.23"
 description = "TermPing — Terminal Task Notifications"
 edition = "2021"
 rust-version = "1.89"

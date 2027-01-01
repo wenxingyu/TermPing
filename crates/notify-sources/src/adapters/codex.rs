@@ -9,7 +9,7 @@ use crate::{
 };
 use serde_json::{json, Value};
 use std::collections::{HashSet, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub(crate) struct Codex;
 const ID: SourceId = SourceId::Codex;
@@ -155,6 +155,11 @@ impl SourceAdapter for Codex {
             }))
         })?;
         let mut event = hook_completion(ID, value, now, output);
+        event.session_title = session_titles(&ctx.root("CODEX_HOME", ".codex"))
+            .filter(|(id, _)| id == session)
+            .map(|(_, title)| title)
+            .last()
+            .unwrap_or_default();
         event.codex_desktop = info.desktop || desktop_session(value);
         if event.task.is_none() {
             event.user_text = info.user;
@@ -172,6 +177,18 @@ impl SourceAdapter for Codex {
         event.task.get_or_insert_with(|| "Codex 完成".into());
         Ok(Some(event))
     }
+}
+
+/// Codex appends renames to the index. Consumers use the last entry per thread.
+pub fn session_titles(home: &Path) -> impl Iterator<Item = (String, String)> {
+    jsonl(&home.join("session_index.jsonl"))
+        .into_iter()
+        .flatten()
+        .filter_map(|row| {
+            let id = optional(str_at(&row, &["id"]))?;
+            let name = row["thread_name"].as_str()?.trim();
+            Some((id, name.chars().take(120).collect()))
+        })
 }
 
 fn handlers(ctx: &InstallContext) -> Result<(Value, Value)> {
