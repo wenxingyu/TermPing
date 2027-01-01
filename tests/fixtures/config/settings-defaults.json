@@ -23,6 +23,7 @@
     "autostart": false,
     "silentStart": false,
     "showUserGuide": true,
+    "watchEnabled": false,
     "watchLogRetentionDays": 7,
     "autoFocusOnNotify": false,
     "forceMaximizeOnFocus": false,
@@ -64,7 +65,7 @@
       "enabled": true,
       "tts": true,
       "voice": "xiaohe",
-      "claudeLeadMs": 500,
+      "voiceLeadMs": 500,
       "fallbackBeep": true,
       "useCustom": false,
       "customPath": ""

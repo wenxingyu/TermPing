@@ -219,6 +219,14 @@ impl Session {
                 .started_at
                 .and_then(|at| event.timestamp.checked_sub(at));
         }
+        if event
+            .extensions
+            .get("codex_desktop")
+            .and_then(|v| v.as_bool())
+            == Some(true)
+        {
+            task.extensions.insert("codex_desktop".into(), true.into());
+        }
         Notification {
             x11_origin: event.x11_origin.clone(),
             event_id: event.event_id.clone(),

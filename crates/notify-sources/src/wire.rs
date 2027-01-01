@@ -93,6 +93,8 @@ pub struct Event {
     pub delay_ms: u64,
     #[serde(skip)]
     pub confirmation: Option<notify_types::ConfirmationWatch>,
+    #[serde(skip)]
+    pub codex_desktop: bool,
 }
 
 impl Event {
@@ -115,6 +117,7 @@ impl Event {
             skip_summary: false,
             delay_ms: 0,
             confirmation: None,
+            codex_desktop: false,
         }
     }
 }

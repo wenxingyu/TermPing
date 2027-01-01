@@ -66,7 +66,7 @@ export default function App() {
   const [showEnvBanner, setShowEnvBanner] = useState(true);
   const [showHooksBanner, setShowHooksBanner] = useState<string[] | false>(false);
   const [autostartBusy, setAutostartBusy] = useState(false);
-  const didAutoStartWatchRef = useRef(false);
+  const didLoadWatchRef = useRef(false);
   const closeDialogOpenRef = useRef(false);
 
   const checkEnvStatus = useCallback(async () => {
@@ -225,10 +225,10 @@ export default function App() {
     };
   }, []);
 
-  // Auto-start watch on first successful config load.
+  // Read the desktop watch state and recent log after the webview is ready.
   useEffect(() => {
-    if (config && !didAutoStartWatchRef.current) {
-      didAutoStartWatchRef.current = true;
+    if (config && !didLoadWatchRef.current) {
+      didLoadWatchRef.current = true;
       void watch.start(true);
     }
   }, [config, watch.enabled, watch.start]);
@@ -403,8 +403,8 @@ export default function App() {
             <span className="mt-0.5 text-yellow-400">⚠</span>
             <span className="flex-1 text-yellow-200/90">
               {(config.ui.language || 'zh-CN').toLowerCase().startsWith('en')
-                ? `${(showHooksBanner as string[]).join(', ')} hook${(showHooksBanner as string[]).length > 1 ? 's are' : ' is'} not installed. Without hooks, notifications rely on watch polling and may not fire at the right time. Go to Integrations → Hooks to install.`
-                : `${(showHooksBanner as string[]).join('、')} 的 hook 未安装。未安装时将回退到 watch 轮询，可能会出现提醒时机不够及时、与实际完成状态存在偏差的问题。请前往「工具集成」安装。`}
+                ? `${(showHooksBanner as string[]).join(', ')} hook${(showHooksBanner as string[]).length > 1 ? 's are' : ' is'} not installed. Enable Watch for file-based alerts from Claude, Codex and Gemini. Other tools require their integrations. Go to Integrations → Hooks to install.`
+                : `${(showHooksBanner as string[]).join('、')} 的 hook 未安装。开启监听后可通过会话文件接收 Claude、Codex 和 Gemini 的提醒。其他工具需安装对应集成。请前往「工具集成」安装。`}
             </span>
             <button
               onClick={handleDismissHooksBanner}

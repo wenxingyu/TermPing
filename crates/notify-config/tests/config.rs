@@ -33,17 +33,28 @@ fn chinese_voice_preferences_survive_reload_and_preserve_legacy_settings() {
     );
     let old = Settings::load(&picked, &process).sound();
     assert_eq!(old.voice, "xiaohe");
-    assert_eq!(old.claude_lead_ms, 500);
+    assert_eq!(old.voice_lead_ms, 500);
     assert!(!old.tts);
     assert_eq!(old.tone.as_deref(), Some("drop"));
-    for (lead, expected) in [(260, 260), (700, 700), (999999, 500)] {
+    file(
+        &picked.settings(),
+        br#"{"version":2,"channels":{"sound":{"tts":false,"claudeLeadMs":700}}}"#,
+    );
+    assert_eq!(Settings::load(&picked, &process).sound().voice_lead_ms, 700);
+    let both = json!({"version":2,"channels":{"sound":{"claudeLeadMs":700,"voiceLeadMs":260}}});
+    let normalized = notify_config::normalize(&both);
+    assert_eq!(normalized["channels"]["sound"]["voiceLeadMs"], 260);
+    assert!(normalized["channels"]["sound"]
+        .get("claudeLeadMs")
+        .is_none());
+    for (lead, expected) in [(260, 260), (500, 500), (700, 700), (999999, 500)] {
         let mut settings = Settings::load(&picked, &process).value().clone();
         settings["channels"]["sound"]["voice"] = json!("yunzhou");
-        settings["channels"]["sound"]["claudeLeadMs"] = json!(lead);
+        settings["channels"]["sound"]["voiceLeadMs"] = json!(lead);
         Settings::save_patch(&picked, &process, Some(settings)).unwrap();
         let sound = Settings::load(&picked, &process).sound();
         assert_eq!(sound.voice, "yunzhou");
-        assert_eq!(sound.claude_lead_ms, expected);
+        assert_eq!(sound.voice_lead_ms, expected);
         assert!(!sound.tts);
     }
 }
@@ -142,14 +153,14 @@ fn migration_saves_a_byte_backup_preserves_extensions_and_decodes_utf16() {
     let process = Environment::default();
     let picked = paths(sandbox.path(), &process, false);
     let input = json!({"notification":{"feishu":{"enabled":"false","webhook_url":"https://legacy.invalid"}},
-        "app":{"name":"迁移"},"extra":{"preserve":true}}).to_string();
+        "app":{"name":"杩佺Щ"},"extra":{"preserve":true}}).to_string();
     let bytes: Vec<_> = std::iter::once(0xfe)
         .chain(std::iter::once(0xff))
         .chain(input.encode_utf16().flat_map(u16::to_be_bytes))
         .collect();
     file(&picked.settings(), &bytes);
     let loaded = Settings::load(&picked, &process);
-    assert_eq!(loaded.value()["app"]["name"], "迁移");
+    assert_eq!(loaded.value()["app"]["name"], "杩佺Щ");
     assert_eq!(loaded.value()["extra"]["preserve"], true);
     assert!(!loaded.channel_enabled("claude", "webhook"));
     assert_eq!(

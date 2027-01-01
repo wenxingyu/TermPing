@@ -626,6 +626,68 @@ fn try_again_after_claim_is_released_and_other_turns_can_claim() {
 }
 
 #[test]
+fn codex_windows_command_quotes_powershell_literals_for_all_events() {
+    let root = tempfile::tempdir().unwrap();
+    let mut ctx = context(root.path(), Platform::Windows);
+    ctx.executable = r"C:\Jane's $apps\Term Ping\termping.exe".into();
+    ctx.data_dir = r"C:\Jane's $data".into();
+    let preview: Value =
+        serde_json::from_str(&adapter(SourceId::Codex).preview_hooks(&ctx).unwrap()).unwrap();
+    for name in [
+        "UserPromptSubmit",
+        "Stop",
+        "PermissionRequest",
+        "PreToolUse",
+    ] {
+        let hook = &preview["hooks"][name][0]["hooks"][0];
+        assert_eq!(
+            hook["command_windows"],
+            r"& 'C:\Jane''s $apps\Term Ping\termping.exe' notify --source codex --from-hook --data-dir 'C:\Jane''s $data'"
+        );
+    }
+}
+
+#[test]
+fn codex_confirmation_hooks_filter_tools_and_hide_command_arguments() {
+    let root = tempfile::tempdir().unwrap();
+    let ctx = context(root.path(), Platform::current());
+    let mut row = json!({"session_id":"s", "hook_event_name":"PermissionRequest",
+        "tool_name":"Bash", "tool_input":{"command":"secret"}, "originator":"Codex Desktop"});
+    let event = norm(&ctx, SourceId::Codex, row.clone(), 2000, None).unwrap();
+    assert_eq!(event.kind, EventKind::NeedsInput);
+    assert!(event.codex_desktop && event.skip_summary);
+    assert!(!event.output.contains("secret"));
+    row["hook_event_name"] = json!("PreToolUse");
+    assert!(norm(&ctx, SourceId::Codex, row.clone(), 2000, None).is_none());
+    row["tool_input"] = json!({"questions":[{"question":"Continue?"}]});
+    for tool in ["request_user_input", "request_user_input_async"] {
+        row["tool_name"] = json!(tool);
+        let event = norm(&ctx, SourceId::Codex, row.clone(), 2000, None).unwrap();
+        assert_eq!(event.kind, EventKind::NeedsInput);
+        assert_eq!(event.output, "Continue?");
+    }
+}
+
+#[test]
+fn codex_hook_distinguishes_desktop_from_editor_sessions() {
+    let root = tempfile::tempdir().unwrap();
+    let ctx = context(root.path(), Platform::current());
+    let path = root.path().join("session.jsonl");
+    for (originator, desktop) in [("Codex Desktop", true), ("codex_vscode", false)] {
+        let mut row = fixture(SourceId::Codex).pop().unwrap();
+        row["transcript_path"] = json!(path);
+        fs::write(
+            &path,
+            json!({"type":"session_meta","payload":{"source":"vscode","originator":originator}})
+                .to_string(),
+        )
+        .unwrap();
+        let event = norm(&ctx, SourceId::Codex, row, 2000, None).unwrap();
+        assert_eq!(event.codex_desktop, desktop);
+    }
+}
+
+#[test]
 fn concurrent_codex_candidates_only_publish_one_event() {
     use std::sync::{Arc, Barrier};
     let root = tempfile::tempdir().unwrap();

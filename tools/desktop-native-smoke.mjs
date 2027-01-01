@@ -35,6 +35,7 @@ defaults.ui.language = 'en';
 defaults.ui.showUserGuide = false;
 defaults.ui.closeBehavior = 'ask';
 defaults.ui.silentStart = false;
+defaults.ui.watchEnabled = true;
 for (const section of Object.values(defaults.channels)) section.enabled = false;
 defaults.channels.webhook.enabled = true;
 defaults.channels.webhook.urls = [`http://127.0.0.1:${mock.address().port}/desktop-fixture`];

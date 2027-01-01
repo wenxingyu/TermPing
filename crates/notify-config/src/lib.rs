@@ -134,7 +134,7 @@ pub struct SoundSettings {
     pub volume: Option<f64>,
     pub tone: Option<String>,
     pub voice: String,
-    pub claude_lead_ms: u32,
+    pub voice_lead_ms: u32,
     pub fallback_beep: bool,
     pub use_custom: bool,
     pub custom_path: Option<String>,
@@ -382,7 +382,7 @@ impl Settings {
             volume: number(&channel["volume"]),
             tone: string(&channel["tone"]).map(str::to_owned),
             voice: string(&channel["voice"]).unwrap_or("xiaohe").to_owned(),
-            claude_lead_ms: match channel["claudeLeadMs"].as_u64() {
+            voice_lead_ms: match channel["voiceLeadMs"].as_u64() {
                 Some(260) => 260,
                 Some(700) => 700,
                 _ => 500,
@@ -625,6 +625,17 @@ pub fn normalize(raw: &Value) -> Value {
     let mut config: Value = serde_json::from_str(DEFAULT).expect("checked-in P0 defaults");
     if raw.is_object() {
         merge(&mut config, raw);
+    }
+    // Preserve the pre-global lead-in choice unless a global value was saved.
+    if let Some(sound) = config
+        .pointer_mut("/channels/sound")
+        .and_then(Value::as_object_mut)
+    {
+        if let Some(old) = sound.remove("claudeLeadMs") {
+            if raw["channels"]["sound"].get("voiceLeadMs").is_none() {
+                sound.insert("voiceLeadMs".into(), old);
+            }
+        }
     }
     config["version"] = json!(2);
     if raw["version"] == 2 {

@@ -191,7 +191,12 @@ function fixture({ initial, scenario }) {
       case 'desktop_hook_action':
         if (hooks[args.source]) hooks[args.source].installed = args.action !== 'uninstall';
         return { ok: true, output: 'Fixture Hook success' };
-      case 'desktop_watch_start': return applyWatch(true);
+      case 'desktop_watch_start': {
+        if (!args.initialize) return applyWatch(true);
+        const status = applyWatch(scenario.watchEnabled ?? true);
+        status.lines = ['[2027-01-01 09:30:00] [watch][codex] following fixture.jsonl'];
+        return status;
+      }
       case 'desktop_watch_stop': return applyWatch(false);
       case 'desktop_notification_content': return args.id === 3
         ? { title: 'Build report', body: 'Line one\nLine two <script>literal</script>' } : null;
@@ -481,7 +486,7 @@ async function checkChineseVoices(browser, url) {
     const voices = dialog.getByRole('radio');
     assert.equal(await voices.count(), 6);
     assert(await dialog.getByRole('radio', { name: /小何/ }).isChecked());
-    const lead = dialog.getByLabel('Claude 开头缓冲');
+    const lead = dialog.getByLabel('语音开头缓冲');
     const sample = dialog.getByLabel('试听内容');
     assert.equal(await lead.inputValue(), '500');
     assert.equal(await sample.locator('option').count(), 17);
@@ -490,14 +495,14 @@ async function checkChineseVoices(browser, url) {
     }
     await dialog.getByRole('radio', { name: /鸡汤妹妹/ }).check();
     await lead.selectOption('700');
-    await sample.selectOption('claude-confirm');
+    await sample.selectOption('gemini-confirm');
     await dialog.getByRole('button', { name: '试听语音' }).click();
     await dialog.getByText('播放完成。', { exact: true }).waitFor();
     const saved = await page.evaluate(() => window.__desktopFixture.snapshot().config.channels.sound);
     assert.equal(saved.voice, 'jitangmei');
-    assert.equal(saved.claudeLeadMs, 700);
+    assert.equal(saved.voiceLeadMs, 700);
     assert(await page.evaluate(() => window.__desktopFixture.calls.some(({command, args}) =>
-      command === 'desktop_sound_test' && args.preview === 'voice:claude-confirm')));
+      command === 'desktop_sound_test' && args.preview === 'voice:gemini-confirm')));
     await dialog.screenshot({ path: path.join(output, 'chinese-voices.png') });
     await page.keyboard.press('Escape');
     await openSound.click();
@@ -586,6 +591,7 @@ async function behavior(browser, url) {
   actions.push('TermPing window title and sidebar');
   await page.waitForFunction(() => window.__desktopFixture.calls.some(({ command }) => command === 'desktop_watch_start'));
   await navigate(page, 'watch');
+  await page.getByText('following fixture.jsonl', { exact: false }).waitFor();
   await page.locator('.watch-toggle label.switch').first().click();
   await page.waitForFunction(() => window.__desktopFixture.calls.some(({ command }) => command === 'desktop_watch_stop'));
   await page.evaluate(() => window.__desktopFixture.emit('desktop-watch-status', { revision: 2, enabled: false, running: false, daemonReachable: false, lines: ['[watch] Daemon unavailable'] }));

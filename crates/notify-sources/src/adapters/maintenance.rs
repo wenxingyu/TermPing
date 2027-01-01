@@ -111,6 +111,7 @@ fn block_context(
         let names: &[&str] = match id {
             SourceId::Claude => &["Stop", "Notification"],
             SourceId::Gemini => &["AfterAgent"],
+            SourceId::Codex => &super::codex::NAMES,
             _ => &["UserPromptSubmit", "Stop"],
         };
         for name in names {

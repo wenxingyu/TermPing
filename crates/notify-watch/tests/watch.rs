@@ -149,7 +149,7 @@ fn new_and_rotated_codex_jsonl_follow_identity_even_if_paths_are_reused() {
     rows(
         &path,
         &[
-            meta("original"),
+            json!({"type":"session_meta","payload":{"id":"original","source":"vscode","originator":"Codex Desktop"}}),
             turn("task_started", "a", ""),
             turn("task_complete", "a", "original done"),
         ],
@@ -157,6 +157,10 @@ fn new_and_rotated_codex_jsonl_follow_identity_even_if_paths_are_reused() {
     let first = engine.update(delta(&[&path]), 2100);
     assert_eq!(output(&first.events), ["original done"]);
     assert_eq!(first.events.last().unwrap().session_id, "original");
+    assert_eq!(
+        first.events.last().unwrap().extensions["codex_desktop"],
+        true
+    );
     fs::rename(&path, &rolled).unwrap();
     let mut renamed = delta(&[&path, &rolled]);
     renamed.structural = true;

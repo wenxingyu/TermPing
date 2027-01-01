@@ -4,7 +4,7 @@
 
 TermPing delivers completion, failure, and supported input-required notifications for AI coding tools. The Rust executable includes a standalone CLI and an optional single-user daemon. The desktop app uses Tauri and React. Packaged builds run without Node.js.
 
-The integration supports Claude Code, Codex, Gemini CLI, OpenCode, ZCode, DeepSeek Harness, Grok CLI, Antigravity, and Herdr. Watch mode reads Claude, Codex, and Gemini session files. Desktop, sound, Webhook (Feishu/Lark, DingTalk, WeCom, and generic HTTP), Telegram, SMTP, and Gotify can be configured per source. AI summaries are optional.
+The integration supports Claude Code, Codex, Gemini CLI, OpenCode, ZCode, DeepSeek Harness, Grok CLI, Antigravity, and Herdr. Desktop file watching is off by default. Turn it on to follow Claude, Codex, and Gemini session files. The app remembers your choice across restarts and reinstalls that keep your settings. Desktop, sound, Webhook (Feishu/Lark, DingTalk, WeCom, and generic HTTP), Telegram, SMTP, and Gotify can be configured per source. AI summaries are optional.
 
 ## Quick start
 
@@ -20,6 +20,8 @@ termping hooks preview --target codex
 termping hooks install --target codex
 ```
 
+After installing or updating, run codex in a terminal, enter /hooks, review and trust the four TermPing commands, then fully quit and restart Codex. UserPromptSubmit starts timing and Stop checks the duration threshold. PermissionRequest alerts you to approval requests. PreToolUse matches only question tools. Settings are saved in CODEX_HOME/hooks.json (default ~/.codex/hooks.json).
+
 Set up a destination in Channels, choose a tool and threshold in Sources, then select Test notification in Overview. Leave credential fields blank to use .env. Credentials entered in the form are saved in plain text in settings.json.
 
 Overview shows up to 500 deliveries from the last 24 hours. Select a row to see the title, message and channel results. Titles and messages may contain sensitive information and are saved in plain text in the local `daemon/history.sqlite3` by default. Turn off **Save notification content** in system settings to store only metadata for future deliveries. Each new record triggers cleanup of expired and excess rows.
@@ -28,7 +30,7 @@ For watching existing session files, use `termping watch --sources codex`. To en
 
 ## Sounds and Linux desktop cards
 
-In Chinese, choose one of six offline voices in **Notification channels → Sound**. Xiaohe is the default. Each voice covers completion alerts for all nine tools and confirmation requests for all except Herdr. Preview any of the 17 phrases, or adjust Claude’s startup silence (260, 500 or 700 ms, default 500 ms) if your device clips the first consonant. The recordings include a closing chord and need no API key. English alerts, other events and playback fallback use system speech. See [audio credits](crates/notify-channels/sounds/README.md).
+In Chinese, choose one of six offline voices in **Notification channels → Sound**. Xiaohe is the default. Each voice covers completion alerts for all nine tools and confirmation requests for all except Herdr. Preview any of the 17 phrases, or adjust the shared voice lead-in for all tools and voices (260, 500 or 700 ms, default 500 ms) if your device clips the first consonant. The recordings include a closing chord and need no API key. English alerts, other events and playback fallback use system speech. See [audio credits](crates/notify-channels/sounds/README.md).
 
 Custom WAV files take priority. Disable speech for a chime alone. Set `channels.sound.tone` to `glass` (default) or `drop`. In sound settings, Preview plays the selected chime and Play test simulates a Claude completion using the current settings. Neither sends notifications to other channels.
 

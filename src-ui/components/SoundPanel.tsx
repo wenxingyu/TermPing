@@ -16,7 +16,7 @@ export default function SoundPanel({ config, onUpdate, onFlush }: Props) {
   const tone = sound.tone === 'drop' ? 'drop' : 'glass';
   const useVoices = sound.tts && !sound.useCustom && !config.ui.language?.toLowerCase().startsWith('en');
   const voice = VOICE_IDS.find(id => id === sound.voice) ?? 'xiaohe';
-  const lead = sound.claudeLeadMs === 260 || sound.claudeLeadMs === 700 ? sound.claudeLeadMs : 500;
+  const lead = sound.voiceLeadMs === 260 || sound.voiceLeadMs === 700 ? sound.voiceLeadMs : 500;
   const [sample, setSample] = useState('claude-done');
   const samples = [
     ...SOURCES.flatMap(({ key, titleKey }) => [
@@ -110,7 +110,7 @@ export default function SoundPanel({ config, onUpdate, onFlush }: Props) {
               </label>
               <label className="flex flex-col gap-1 text-xs text-muted">
                 {t('voice.lead')}
-                <select value={lead} onChange={(e) => updateSound({ claudeLeadMs: Number(e.target.value) })}>
+                <select value={lead} onChange={(e) => updateSound({ voiceLeadMs: Number(e.target.value) })}>
                   {[260, 500, 700].map((ms) => <option key={ms} value={ms}>{t('voice.ms', { ms })}</option>)}
                 </select>
               </label>

@@ -235,6 +235,7 @@ fn spawn_popup(
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Family {
+    CodexDesktop,
     Editor,
     Terminal,
 }
@@ -250,7 +251,7 @@ impl FocusRequest {
     pub fn from_settings(
         settings: &Settings,
         env: &Environment,
-        cwd: Option<&Path>,
+        note: &Notification,
     ) -> Option<Self> {
         let ui = settings.ui();
         if !ui.auto_focus_on_notify {
@@ -259,6 +260,16 @@ impl FocusRequest {
         let (preferred, auto) = match ui.focus_target.as_deref() {
             Some("vscode") => (Family::Editor, false),
             Some("terminal") => (Family::Terminal, false),
+            _ if note.source == "codex"
+                && note
+                    .task
+                    .extensions
+                    .get("codex_desktop")
+                    .and_then(|v| v.as_bool())
+                    == Some(true) =>
+            {
+                (Family::CodexDesktop, false)
+            }
             _ => (
                 if env
                     .nonempty("TERM_PROGRAM")
@@ -271,7 +282,9 @@ impl FocusRequest {
                 true,
             ),
         };
-        let folder = cwd
+        let folder = note
+            .cwd
+            .as_deref()
             .and_then(Path::file_name)
             .map(|name| name.to_string_lossy().to_lowercase())
             .unwrap_or_default();
@@ -284,6 +297,9 @@ impl FocusRequest {
     }
 
     fn score(&self, family: Family, title: &str) -> u8 {
+        if family == Family::CodexDesktop && self.preferred != family {
+            return 0;
+        }
         let exact = !self.folder.is_empty()
             && title
                 .to_lowercase()
@@ -355,8 +371,16 @@ fn family(pid: u32) -> Option<Family> {
         return None;
     }
     let path = String::from_utf16_lossy(&path[..len as usize]);
+    executable_family(&path)
+}
+
+fn executable_family(path: &str) -> Option<Family> {
     let name = path.rsplit('\\').next()?.to_ascii_lowercase();
     match name.as_str() {
+        "codex.exe" => Some(Family::CodexDesktop),
+        "chatgpt.exe" if path.to_ascii_lowercase().contains(r"\openai.codex_") => {
+            Some(Family::CodexDesktop)
+        }
         "code.exe" | "code - insiders.exe" | "codium.exe" | "cursor.exe" | "windsurf.exe" => {
             Some(Family::Editor)
         }
@@ -524,8 +548,30 @@ fn mci(command: &str, buffer: Option<&mut [u16]>) -> Result<(), Problem> {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_popup_host, popup_host_from};
+    use super::{executable_family, is_popup_host, popup_host_from, Family, FocusRequest};
     use std::path::Path;
+
+    #[test]
+    fn desktop_session_does_not_switch_to_an_editor_with_the_same_project() {
+        let mut request = FocusRequest {
+            preferred: Family::CodexDesktop,
+            auto: false,
+            folder: "project".into(),
+            maximize: false,
+        };
+        let app = executable_family(r"C:\WindowsApps\OpenAI.Codex_26_x64\app\ChatGPT.exe").unwrap();
+        assert!(request.score(app, "ChatGPT") > 0);
+        assert_eq!(
+            request.score(Family::Editor, "project - Visual Studio Code"),
+            0
+        );
+        assert_eq!(request.score(Family::Terminal, "project"), 0);
+        assert!(executable_family(r"C:\Other\ChatGPT.exe").is_none());
+        request.preferred = Family::Editor;
+        request.auto = true;
+        assert_eq!(request.score(app, "project"), 0);
+        assert!(request.score(Family::Editor, "project - Visual Studio Code") > 0);
+    }
 
     #[test]
     fn popup_hosts_are_recognized_and_resolved_from_siblings() {

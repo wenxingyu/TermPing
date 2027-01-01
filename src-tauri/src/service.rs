@@ -23,7 +23,7 @@ pub type Result<T> = std::result::Result<T, DesktopError>;
 mod log;
 mod open;
 
-pub(super) use log::LogCursor;
+use log::LogCursor;
 use open::{allowed_url, open_file, open_link};
 
 #[derive(Debug, Serialize)]
@@ -165,6 +165,7 @@ struct DesktopState {
     base_env: Environment,
     session: String,
     watch: Mutex<WatchSession>,
+    log_cursor: Mutex<Option<LogCursor>>,
     config_revision: Mutex<Option<String>>,
     #[cfg(windows)]
     popup_theme: Mutex<Option<String>>,
@@ -191,6 +192,7 @@ impl DesktopService {
             #[cfg(not(target_os = "linux"))]
             session: format!("desktop-{}-{}", std::process::id(), notify_types::now_ms()),
             watch: Mutex::new(WatchSession::default()),
+            log_cursor: Mutex::new(None),
             config_revision: Mutex::new(None),
             #[cfg(windows)]
             popup_theme: Mutex::new(None),
@@ -488,15 +490,15 @@ impl DesktopService {
         }
     }
 
-    #[cfg(any(windows, target_os = "linux", test))]
     pub fn prepare_watch(&self) {
-        // The lease worker performs the first registration off the GTK thread.
-        self.0.watch.lock().expect("desktop watch").desired = Some(WatchOptions {
-            sources: "all".into(),
-            interval_ms: 1000,
-            gemini_quiet_ms: 3000,
-            claude_quiet_ms: 60000,
-        });
+        // A tray handoff restores its live options separately.
+        self.0.watch.lock().expect("desktop watch").desired =
+            (self.ui_setting("watchEnabled") == true).then_some(WatchOptions {
+                sources: "all".into(),
+                interval_ms: 1000,
+                gemini_quiet_ms: 3000,
+                claude_quiet_ms: 60000,
+            });
     }
 
     #[cfg(any(windows, target_os = "linux"))]
@@ -528,10 +530,45 @@ impl DesktopService {
     }
 
     pub fn watch_snapshot(&self) -> WatchUpdate {
+        // Every recreated webview needs its own initial tail. Don't advance the
+        // live cursor until the UI has requested this snapshot.
+        let mut cursor = self.0.log_cursor.lock().expect("watch log");
+        let lines = cursor
+            .insert(LogCursor::default())
+            .read(self.0.paths.latest_log());
         let mut watch = self.0.watch.lock().expect("desktop watch");
         let mut update = self.watch_tick_locked(&mut watch);
         update.options = watch.desired.clone();
+        update.lines.extend(lines);
         update
+    }
+
+    fn save_watch_enabled(&self, enabled: bool) -> Result<()> {
+        let profile = self.profile();
+        // Retry only the switch if a concurrent UI save advanced the revision.
+        let mut snapshot =
+            Settings::snapshot(&profile.paths, &profile.env).map_err(DesktopError::io)?;
+        for _ in 0..3 {
+            if snapshot.config["ui"]["watchEnabled"] == enabled {
+                return Ok(());
+            }
+            match Settings::edit(
+                &profile.paths,
+                &profile.env,
+                &snapshot.revision,
+                json!({"ui":{"watchEnabled":enabled}}),
+            )
+            .map_err(DesktopError::io)?
+            {
+                Edit::Saved(_) => return Ok(()),
+                Edit::Conflict(latest) => snapshot = latest,
+            }
+        }
+        Err(DesktopError::new(
+            "CONFLICT",
+            "Watch settings changed concurrently",
+            true,
+        ))
     }
 
     pub fn watch_start(&self, options: WatchOptions) -> Result<WatchUpdate> {
@@ -543,13 +580,19 @@ impl DesktopService {
             ));
         }
         let mut watch = self.0.watch.lock().expect("desktop watch");
+        self.save_watch_enabled(true)?;
         watch.desired = Some(options);
         watch.next_attempt = None;
         Ok(self.watch_tick_locked(&mut watch))
     }
 
-    pub fn watch_stop(&self) -> WatchUpdate {
+    pub fn watch_stop(&self) -> Result<WatchUpdate> {
         let mut watch = self.0.watch.lock().expect("desktop watch");
+        self.save_watch_enabled(false)?;
+        Ok(self.stop_session(&mut watch))
+    }
+
+    fn stop_session(&self, watch: &mut WatchSession) -> WatchUpdate {
         watch.revision += 1;
         watch.desired = None;
         watch.running = false;
@@ -602,7 +645,8 @@ impl DesktopService {
     }
 
     pub fn close(&self) {
-        self.watch_stop();
+        // Closing the app releases the lease without changing the saved switch.
+        self.stop_session(&mut self.0.watch.lock().expect("desktop watch"));
         if self.0.notifications_ready.swap(false, Ordering::AcqRel) && cfg!(target_os = "macos") {
             let _ = self.profile().request(
                 "UnregisterSession",
@@ -611,8 +655,14 @@ impl DesktopService {
         }
     }
 
-    pub fn watch_logs(&self, cursor: &mut LogCursor) -> Vec<String> {
-        cursor.read(self.0.paths.latest_log())
+    pub fn watch_logs(&self) -> Vec<String> {
+        self.0
+            .log_cursor
+            .lock()
+            .expect("watch log")
+            .as_mut()
+            .map(|cursor| cursor.read(self.0.paths.latest_log()))
+            .unwrap_or_default()
     }
 
     pub fn watch_tick(&self) -> WatchUpdate {
@@ -1051,6 +1101,7 @@ mod tests {
     fn tray_resume_preserves_custom_watch_and_manual_pause() {
         let sandbox = Sandbox::new(runtime());
         let service = &sandbox.1;
+        service.save_watch_enabled(true).unwrap();
         service.prepare_watch();
         let mut options = service.0.watch.lock().unwrap().desired.clone().unwrap();
         options.sources = "codex".into();
@@ -1074,6 +1125,60 @@ mod tests {
     }
 
     #[test]
+    fn watch_preferences_survive_exit_and_a_fresh_desktop_process() {
+        let sandbox = Sandbox::new(runtime());
+        let service = &sandbox.1;
+        let reopen = || {
+            let next = DesktopService::new(service.0.paths.clone(), Environment::default());
+            next.prepare_watch();
+            next
+        };
+        assert!(!reopen().watch_snapshot().enabled);
+        sandbox.quiet_channels(None);
+        let options = WatchOptions {
+            sources: "all".into(),
+            interval_ms: 1000,
+            gemini_quiet_ms: 3000,
+            claude_quiet_ms: 60000,
+        };
+        let profile = service.profile();
+        assert!(service.watch_start(options).unwrap().running);
+        service.close();
+        let next = reopen();
+        assert!(next.watch_snapshot().running);
+        assert!(!next.watch_stop().unwrap().enabled);
+        next.close();
+        assert!(!reopen().watch_snapshot().enabled);
+        assert_eq!(
+            next.config().unwrap().config["channels"]["sound"]["enabled"],
+            false
+        );
+        profile.stop().unwrap();
+    }
+
+    #[test]
+    fn webview_snapshot_replays_logs_then_streams_only_appended_lines() {
+        let sandbox = Sandbox::new(runtime());
+        let service = &sandbox.1;
+        let paths = &service.0.paths;
+        fs::create_dir_all(paths.watch_logs()).unwrap();
+        let path = paths.active_log();
+        fs::write(&path, "[watch][codex] following file\n").unwrap();
+        assert!(service.watch_logs().is_empty());
+        assert_eq!(
+            service.watch_snapshot().lines,
+            ["[watch][codex] following file"]
+        );
+        assert!(service.watch_logs().is_empty());
+        let mut log = fs::OpenOptions::new().append(true).open(&path).unwrap();
+        writeln!(log, "[watch][codex] sent: 2/2").unwrap();
+        assert_eq!(service.watch_logs(), ["[watch][codex] sent: 2/2"]);
+        assert!(service.watch_logs().is_empty());
+        assert_eq!(service.watch_snapshot().lines.len(), 2);
+        assert!(service.watch_logs().is_empty());
+    }
+
+    #[test]
     fn desktop_watch_recovers_and_only_releases_its_own_lease() {
         let sandbox = Sandbox::new(runtime());
         sandbox.quiet_channels(None);
@@ -1092,6 +1197,7 @@ mod tests {
             gemini_quiet_ms: 3000,
             claude_quiet_ms: 60000,
         };
+        service.save_watch_enabled(true).unwrap();
         service.prepare_watch();
         let initial = service.watch_snapshot();
         assert!(initial.enabled && initial.running);
@@ -1114,7 +1220,7 @@ mod tests {
         service.0.watch.lock().unwrap().next_attempt = None;
         let renewed = service.watch_tick();
         assert!(renewed.running && renewed.revision > before.revision);
-        let stopped = service.watch_stop();
+        let stopped = service.watch_stop().unwrap();
         assert!(!stopped.running && !stopped.enabled);
         assert!(stopped.revision > renewed.revision);
         let reopened = service.watch_snapshot();

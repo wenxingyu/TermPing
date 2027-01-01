@@ -363,7 +363,8 @@ fn installed_codex_hook_delivers_once_per_session_and_forwards_daemon_configurat
     code(&manage("install", None), 0);
     let active = installed();
     assert_eq!(active, expected);
-    assert_eq!(active["hooks"]["Stop"][0]["hooks"][0]["async"], true);
+    let stop = &active["hooks"]["Stop"][0]["hooks"][0];
+    assert_eq!(stop["async"] == true, !cfg!(windows));
     assert_eq!(active["hooks"]["Stop"][0]["hooks"][0]["timeout"], 120);
     assert_eq!(
         json_output(&manage("status", None))["codex"]["installed"],
@@ -377,11 +378,11 @@ fn installed_codex_hook_delivers_once_per_session_and_forwards_daemon_configurat
         assert!(command.contains(executable.to_str().unwrap()));
         #[cfg(windows)]
         let mut child = {
-            use std::os::windows::process::CommandExt;
-            let mut shell = Command::new("cmd.exe");
-            shell
-                .args(["/d", "/s", "/c"])
-                .raw_arg(format!("\"{command}\""));
+            let command = hooks["hooks"]["Stop"][0]["hooks"][0]["command_windows"]
+                .as_str()
+                .unwrap();
+            let mut shell = Command::new("powershell.exe");
+            shell.args(["-NoProfile", "-NonInteractive", "-Command", command]);
             shell
         };
         #[cfg(unix)]

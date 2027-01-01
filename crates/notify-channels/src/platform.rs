@@ -162,7 +162,7 @@ fn desktop(
     {
         let _ = bridge;
         let card = DesktopCard::for_popup(note, settings);
-        let focus = windows::FocusRequest::from_settings(settings, env, note.cwd.as_deref());
+        let focus = windows::FocusRequest::from_settings(settings, env, note);
         windows::persistent_popup(&card, note, settings, focus)
     }
     #[cfg(not(windows))]
@@ -299,7 +299,7 @@ fn sound(
         };
         let clip = recorded_voice(&sound.voice, source, kind, settings.ui().english())
             .ok_or(Problem::Unavailable)?;
-        return play_embedded(env, clip, volume, sound.claude_lead_ms).map(|_| SoundStatus::Played);
+        return play_embedded(env, clip, volume, sound.voice_lead_ms).map(|_| SoundStatus::Played);
     }
     if let Some(tone) = preview {
         return chime(env, Some(tone), volume, false).map(|_| SoundStatus::Played);
@@ -328,7 +328,7 @@ fn sound(
     if let Some(clip) = recorded_voice(&sound.voice, source, kind, english) {
         // The recording already includes the ending chord. Only fall through
         // to system speech if the local audio player could not play the clip.
-        if play_embedded(env, clip, volume, sound.claude_lead_ms).is_ok() {
+        if play_embedded(env, clip, volume, sound.voice_lead_ms).is_ok() {
             return Ok(SoundStatus::Played);
         }
     }
@@ -481,14 +481,14 @@ fn play_embedded(
     env: &Environment,
     name: &str,
     volume: u32,
-    claude_lead_ms: u32,
+    voice_lead_ms: u32,
 ) -> Result<(), Problem> {
     use std::io::Write;
     #[cfg(target_os = "linux")]
-    if !wsl(env) && linux::audio::play(name, volume, claude_lead_ms).is_ok() {
+    if !wsl(env) && linux::audio::play(name, volume, voice_lead_ms).is_ok() {
         return Ok(());
     }
-    let bytes = embedded_wav(name, claude_lead_ms).ok_or(Problem::Unavailable)?;
+    let bytes = embedded_wav(name, voice_lead_ms).ok_or(Problem::Unavailable)?;
     let mut builder = tempfile::Builder::new();
     builder.suffix(".wav");
     // WSL plays through the Windows media player, which needs a mounted drive.

@@ -4,7 +4,7 @@
 
 TermPing 在 AI 编程任务完成、失败或需要用户输入时发送通知。Rust 可执行文件提供独立 CLI 和可选的单用户 Daemon。桌面端使用 Tauri 和 React。已打包版本运行时无需 Node.js。
 
-支持 Claude Code、Codex、Gemini CLI、OpenCode、ZCode、DeepSeek Harness、Grok CLI、Antigravity 和 Herdr。Watch 模式可读取 Claude、Codex 与 Gemini 会话日志。可按来源选择桌面通知、声音、Webhook（飞书/Lark、钉钉、企业微信及通用 HTTP）、Telegram、SMTP 和 Gotify。AI 摘要可独立启用。
+支持 Claude Code、Codex、Gemini CLI、OpenCode、ZCode、DeepSeek Harness、Grok CLI、Antigravity 和 Herdr。桌面端的文件监听默认关闭。开启后可读取 Claude、Codex 与 Gemini 的会话日志。重启或保留配置重装后会恢复上次的开关状态。可按来源选择桌面通知、声音、Webhook（飞书/Lark、钉钉、企业微信及通用 HTTP）、Telegram、SMTP 和 Gotify。AI 摘要可独立启用。
 
 ## 快速开始
 
@@ -20,6 +20,8 @@ termping hooks preview --target codex
 termping hooks install --target codex
 ```
 
+安装或更新后，在终端运行 codex，输入 /hooks，审核并信任 TermPing 的四条命令，然后完全退出并重启 Codex。 UserPromptSubmit 开始计时，Stop 按耗时阈值提醒。PermissionRequest 提醒权限审批，PreToolUse 仅匹配提问工具。配置保存在 CODEX_HOME/hooks.json（默认 ~/.codex/hooks.json）。
+
 在「通知通道」设置接收方式，在「任务来源」选择工具和耗时阈值，然后前往「通知概览」点击「测试提醒」。如果使用 .env 保存凭证，请将对应的凭证输入框留空。表单中填写的凭证会以明文写入本机 settings.json。
 
 「通知概览」显示近 24 小时内最近 500 条投递记录。点击可查看标题、正文和各通道的发送结果。标题和正文默认以明文保存在本机数据目录的 `daemon/history.sqlite3`，可能包含敏感信息。在「系统设置」中关闭「保存通知内容」后，新记录仅保留投递元数据。每次写入时清理过期和超量记录。
@@ -28,7 +30,7 @@ termping hooks install --target codex
 
 ## 提示音和 Linux 桌面卡片
 
-在中文界面的「通知通道 → 声音 → 设置」中开启「语音播报」，关闭「使用自定义提示音」，即可选择小何（默认）、小天、鸡汤妹妹、春日部姐姐、亮嗓萌仔或云舟。每个音色都能试听 9 个工具的「已完成」和 除 Herdr 外其余 8 个工具的「需要确认」。如果设备容易吞掉 Claude 的首音，可以将开头缓冲从默认的 500 毫秒调到 700 毫秒，也可以选 260 毫秒。录音均带和弦尾音，可离线播放，无需 API Key。英文界面、其他提醒或录音无法播放时使用系统语音。详见[音频来源](crates/notify-channels/sounds/README.md)。
+在中文界面的「通知通道 → 声音 → 设置」中开启「语音播报」，关闭「使用自定义提示音」，即可选择小何（默认）、小天、鸡汤妹妹、春日部姐姐、亮嗓萌仔或云舟。每个音色都能试听 9 个工具的「已完成」和除 Herdr 外其余 8 个工具的「需要确认」。「语音开头缓冲」适用于所有工具和音色的内置语音，试听和通知共用此设置。默认 500 毫秒，也可选 260 或 700 毫秒。录音均带和弦尾音，可离线播放，无需 API Key。英文界面、其他提醒或录音无法播放时使用系统语音。详见[音频来源](crates/notify-channels/sounds/README.md)。
 
 在「通知通道 → 声音」中，自定义 WAV 优先。关闭语音播报后可只播放「琉璃」（默认）或「水滴」，对应的 `channels.sound.tone` 为 `glass` 或 `drop`。「试听」只播放选中的提示音，「播放测试」按当前设置模拟 Claude 完成提醒。两者均不触发其他通知通道。
 

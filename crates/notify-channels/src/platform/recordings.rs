@@ -8,6 +8,17 @@ struct Recording {
     wav: &'static [u8],
 }
 
+impl Recording {
+    fn original_lead_ms(&self) -> usize {
+        match (self.source, self.kind) {
+            ("claude", _) => 500,
+            ("codex", _) => 260,
+            (_, NotificationKind::Confirm) => 500,
+            _ => 260,
+        }
+    }
+}
+
 struct Voice {
     id: &'static str,
     clips: &'static [Recording],
@@ -81,7 +92,7 @@ pub(super) fn recorded_voice(
 }
 
 // Linux's helper accepts only the same built-in names as the main player.
-pub(super) fn embedded_wav(name: &str, claude_lead_ms: u32) -> Option<Cow<'static, [u8]>> {
+pub(super) fn embedded_wav(name: &str, voice_lead_ms: u32) -> Option<Cow<'static, [u8]>> {
     match name {
         "glass" => return Some(Cow::Borrowed(include_bytes!("../../sounds/glass.wav"))),
         "drop" => return Some(Cow::Borrowed(include_bytes!("../../sounds/drop.wav"))),
@@ -91,16 +102,14 @@ pub(super) fn embedded_wav(name: &str, claude_lead_ms: u32) -> Option<Cow<'stati
         .iter()
         .flat_map(|v| v.clips)
         .find(|c| c.name == name)?;
-    let (original_ms, target_ms) = match clip.source {
-        "claude" if matches!(claude_lead_ms, 260 | 700) => (500, claude_lead_ms as usize),
-        "codex" => (260, 500),
-        "gemini" | "zcode" | "opencode" | "deepseek" | "grok" | "antigravity"
-            if clip.kind == NotificationKind::Complete =>
-        {
-            (260, 500)
-        }
-        _ => return Some(Cow::Borrowed(clip.wav)),
+    let original_ms = clip.original_lead_ms();
+    let target_ms = match voice_lead_ms {
+        260 | 700 => voice_lead_ms as usize,
+        _ => 500,
     };
+    if target_ms == original_ms {
+        return Some(Cow::Borrowed(clip.wav));
+    }
     // Mono 24 kHz PCM16 uses 48 bytes per millisecond.
     // Replace just the padding, leaving the speech and chord byte-identical.
     let audio = &clip.wav[44 + original_ms * 48..];
@@ -141,13 +150,7 @@ mod tests {
                 assert_eq!(recorded_voice(voice.id, clip.source, clip.kind, true), None);
                 check_format(clip.wav);
                 let pcm = &clip.wav[44..];
-                let lead = if clip.source == "claude"
-                    || (clip.kind == Confirm && clip.source != "codex")
-                {
-                    500
-                } else {
-                    260
-                };
+                let lead = clip.original_lead_ms();
                 assert!(pcm[..lead * 48].iter().all(|&byte| byte == 0));
                 let tail = &pcm[pcm.len() - 720 * 48..];
                 assert!(tail.iter().any(|&byte| byte != 0));
@@ -199,28 +202,26 @@ mod tests {
     }
 
     #[test]
-    fn playback_changes_only_leading_silence_and_only_claude_uses_the_setting() {
+    fn all_voice_clips_use_the_same_lead_without_changing_speech_or_chord() {
         for clip in VOICES.iter().flat_map(|v| v.clips) {
-            for ms in [260, 500, 700, u32::MAX] {
+            let original = &clip.wav[44 + clip.original_lead_ms() * 48..];
+            // Some takes include a natural pause. A full extra 240 ms would
+            // mean we misidentified a 500 ms master as a 260 ms one.
+            assert!(
+                original[..240 * 48].iter().any(|&b| b != 0),
+                "{}",
+                clip.name
+            );
+            for (ms, expected) in [(260, 260), (500, 500), (700, 700), (u32::MAX, 500)] {
                 let wav = embedded_wav(clip.name, ms).unwrap();
                 check_format(&wav);
-                match clip.source {
-                    "claude" if matches!(ms, 260 | 700) => {
-                        let start = 44 + ms as usize * 48;
-                        assert!(wav[44..start].iter().all(|&b| b == 0));
-                        assert_eq!(&wav[start..], &clip.wav[44 + 500 * 48..]);
-                    }
-                    "claude" | "herdr" => assert_eq!(wav.as_ref(), clip.wav),
-                    _ if clip.kind == Confirm && clip.source != "codex" => {
-                        assert_eq!(wav.as_ref(), clip.wav)
-                    }
-                    _ => {
-                        assert!(wav[44..44 + 500 * 48].iter().all(|&b| b == 0));
-                        assert_eq!(wav.len(), clip.wav.len() + 240 * 48);
-                        assert_eq!(&wav[44 + 240 * 48..], &clip.wav[44..]);
-                    }
-                }
+                let start = 44 + expected * 48;
+                assert!(wav[44..start].iter().all(|&b| b == 0));
+                assert_eq!(&wav[start..], original);
             }
+        }
+        for tone in ["glass", "drop"] {
+            assert_eq!(embedded_wav(tone, 260), embedded_wav(tone, 700));
         }
     }
 }

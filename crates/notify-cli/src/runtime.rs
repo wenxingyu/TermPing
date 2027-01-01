@@ -438,6 +438,16 @@ impl Runtime {
         let Some(mut normalized) = handler.normalize_event(raw, &context)? else {
             return Ok(());
         };
+        // Ephemeral sessions may have no transcript. Read the origin in the
+        // hook process, before dispatching to the long-lived daemon.
+        if source == SourceId::Codex
+            && self
+                .env
+                .nonempty("CODEX_INTERNAL_ORIGINATOR_OVERRIDE")
+                .is_some_and(|origin| origin.eq_ignore_ascii_case("Codex Desktop"))
+        {
+            normalized.codex_desktop = true;
+        }
         if normalized.cwd.is_none() {
             normalized.cwd = Some(self.paths.cwd.clone());
         }

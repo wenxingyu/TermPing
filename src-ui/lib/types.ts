@@ -34,6 +34,7 @@ export interface AppConfig {
     autoCheckUpdates?: boolean;
     autoDownloadUpdates?: boolean;
     saveNotificationContent?: boolean;
+    watchEnabled: boolean;
     watchLogRetentionDays: number;
     autoFocusOnNotify: boolean;
     forceMaximizeOnFocus: boolean;
@@ -68,7 +69,7 @@ export interface AppConfig {
       enabled: boolean;
       tts: boolean;
       voice?: typeof VOICE_IDS[number];
-      claudeLeadMs?: number;
+      voiceLeadMs?: number;
       tone?: 'glass' | 'drop';
       volume?: number;
       fallbackBeep: boolean;

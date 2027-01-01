@@ -3,15 +3,17 @@
 The 102 Chinese recordings use six Doubao 3.0 voices. Each voice has the same
 17 filenames below. Xiaohe is in this directory. Other voices use a subdirectory
 named after the `channels.sound.voice` setting. The 24 kHz mono PCM16 WAVs have a
-44-byte header, leading silence, speech and a closing chord. Claude recordings
-start with 500 ms of silence. Playback can adjust this to 260 or 700 ms via
-`channels.sound.claudeLeadMs`. The six new confirmation clips have 500 ms of silence,
-followed by the name from the matching completion clip and the phrase and
-chord from the same voice’s Codex confirmation. Other files have 260 ms of
-added silence. To protect the first syllable while audio devices wake up,
-playback extends the silence to 500 ms for both Codex alerts and for completion
-alerts from Gemini, ZCode, OpenCode, DeepSeek, Grok and Antigravity in all six
-voices. Herdr retains 260 ms.
+44-byte header, leading silence, speech and a closing chord.
+
+Playback sets the leading silence for all 102 clips to 260, 500 (default)
+or 700 ms via `channels.sound.voiceLeadMs`. Older configurations inherit
+`channels.sound.claudeLeadMs` until a global value is saved. Preview and
+notification playback use the same setting. Chimes and custom files are unchanged.
+
+Claude masters and confirmation masters other than Codex include 500 ms of
+padding. The remaining masters have 260 ms. The six additional confirmation
+phrases combine the tool name from the matching completion clip with the
+confirmation phrase and chord from the same voice’s Codex recording.
 
 | Setting | Voice | Doubao voice ID |
 | --- | --- | --- |

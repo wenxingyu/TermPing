@@ -11,10 +11,10 @@ use std::{
 
 const MODE: &str = "--internal-play-chime";
 
-pub(crate) fn play(name: &str, volume: u32, claude_lead_ms: u32) -> Result<(), Problem> {
+pub(crate) fn play(name: &str, volume: u32, voice_lead_ms: u32) -> Result<(), Problem> {
     let exe = std::env::current_exe().map_err(|_| Problem::Unavailable)?;
     run(
-        Command::new(exe).args([MODE, name, &volume.to_string(), &claude_lead_ms.to_string()]),
+        Command::new(exe).args([MODE, name, &volume.to_string(), &voice_lead_ms.to_string()]),
         Duration::from_secs(5),
     )
 }

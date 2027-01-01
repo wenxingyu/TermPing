@@ -446,7 +446,7 @@ async fn desktop_watch_start(
     options: WatchOptions,
     initialize: Option<bool>,
 ) -> Result<WatchUpdate> {
-    if cfg!(any(windows, target_os = "linux")) && initialize == Some(true) {
+    if initialize == Some(true) {
         return run_blocking(window, service, |service| Ok(service.watch_snapshot())).await;
     }
     run_blocking(window, service, move |service| service.watch_start(options)).await
@@ -457,7 +457,7 @@ async fn desktop_watch_stop(
     window: tauri::WebviewWindow,
     service: tauri::State<'_, DesktopService>,
 ) -> Result<WatchUpdate> {
-    run_blocking(window, service, |service| Ok(service.watch_stop())).await
+    run_blocking(window, service, |service| service.watch_stop()).await
 }
 
 #[tauri::command]
@@ -589,6 +589,8 @@ pub fn run() {
             let runtime = DesktopService::system()?;
             #[cfg(windows)]
             let runtime = windows_runtime?;
+            #[cfg(target_os = "macos")]
+            runtime.prepare_watch();
             app.manage(runtime.clone());
             let launch_state = LaunchState {
                 silent_start_requested: std::env::args().any(|arg| arg == "--silent-start"),
@@ -647,14 +649,13 @@ pub fn run() {
                 .name("desktop-status".into())
                 .spawn(move || {
                     let mut previous = None;
-                    let mut cursor = service::LogCursor::default();
                     while !stop.load(Ordering::Acquire) {
                         #[cfg(any(windows, target_os = "linux"))]
                         release_idle_window(&handle);
                         let snapshot = latest.lock().expect("watch snapshot").take();
                         if let Some(mut status) = snapshot {
                             if status.running {
-                                status.lines.extend(runtime.watch_logs(&mut cursor));
+                                status.lines.extend(runtime.watch_logs());
                             }
                             if previous != Some(status.revision) || !status.lines.is_empty() {
                                 let _ = handle.emit_to("main", "desktop-watch-status", &status);

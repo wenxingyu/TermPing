@@ -13,7 +13,13 @@ use std::path::PathBuf;
 
 pub(crate) struct Codex;
 const ID: SourceId = SourceId::Codex;
-const NAMES: [&str; 2] = ["UserPromptSubmit", "Stop"];
+pub(super) const NAMES: [&str; 4] = [
+    "UserPromptSubmit",
+    "Stop",
+    "PermissionRequest",
+    "PreToolUse",
+];
+const QUESTIONS: &str = r"^(functions\.)?request_user_input(_async)?$";
 
 impl SourceAdapter for Codex {
     fn source_id(&self) -> SourceId {
@@ -42,14 +48,24 @@ impl SourceAdapter for Codex {
     }
     fn preview_hooks(&self, ctx: &InstallContext) -> Result<String> {
         let (start, stop) = handlers(ctx)?;
-        pretty(json!({"hooks":{"UserPromptSubmit":[{"hooks":[start]}],"Stop":[{"hooks":[stop]}]}}))
+        pretty(
+            json!({"hooks":{"UserPromptSubmit":[{"hooks":[start]}],"Stop":[{"hooks":[stop]}],
+            "PermissionRequest":[{"hooks":[start]}],
+            "PreToolUse":[{"matcher":QUESTIONS,"hooks":[start]}]}}),
+        )
     }
     fn parse_hook_event(&self, call: HookCall) -> Result<Option<HookEvent>> {
         require_object(&call)?;
         let name = str_at(&call.json, &["hook_event_name"]);
         if !NAMES.contains(&name)
             || str_at(&call.json, &["session_id"]).is_empty()
-            || str_at(&call.json, &["turn_id"]).is_empty()
+            || (matches!(name, "UserPromptSubmit" | "Stop")
+                && str_at(&call.json, &["turn_id"]).is_empty())
+            || (name == "PreToolUse"
+                && !matches!(
+                    str_at(&call.json, &["tool_name"]).trim_start_matches("functions."),
+                    "request_user_input" | "request_user_input_async"
+                ))
         {
             return Ok(None);
         }
@@ -70,6 +86,45 @@ impl SourceAdapter for Codex {
             let mut event = hook_completion(ID, value, now, String::new());
             event.kind = EventKind::Started;
             event.turn_id = optional(turn);
+            return Ok(Some(event));
+        }
+        if matches!(hook.name.as_str(), "PermissionRequest" | "PreToolUse") {
+            if subagent(value) {
+                return Ok(None);
+            }
+            let input = &value["tool_input"];
+            let call_id = str_at(value, &["tool_use_id", "call_id"]);
+            let mut event = hook_completion(ID, value, now, String::new());
+            event.kind = EventKind::NeedsInput;
+            event.turn_id = optional(turn);
+            event.codex_desktop = desktop_session(value);
+            if let Some(path) = path_at(value, &["transcript_path"]) {
+                if let Some(meta) = jsonl(&path).ok().and_then(|mut rows| rows.next()) {
+                    if subagent(&meta["payload"]) {
+                        return Ok(None);
+                    }
+                    event.codex_desktop |= desktop_session(&meta["payload"]);
+                }
+            }
+            if hook.name == "PermissionRequest" {
+                // Keep command arguments out of notification text.
+                let tool = str_at(value, &["tool_name"]);
+                event.output = if tool.is_empty() {
+                    "Codex 请求授权".into()
+                } else {
+                    format!("Codex 请求授权使用 {tool}")
+                };
+                event.dedupe_key = Some(format!(
+                    "codex-permission:{}",
+                    key(&[session, turn, call_id, tool, &input.to_string()])
+                ));
+            } else {
+                event.output = request_text(input);
+                event.dedupe_key = Some(format!(
+                    "codex-input:{}",
+                    key(&[session, turn, call_id, &event.output])
+                ));
+            }
             return Ok(Some(event));
         }
         let mut info = Transcript::default();
@@ -100,6 +155,7 @@ impl SourceAdapter for Codex {
             }))
         })?;
         let mut event = hook_completion(ID, value, now, output);
+        event.codex_desktop = info.desktop || desktop_session(value);
         if event.task.is_none() {
             event.user_text = info.user;
         }
@@ -119,9 +175,28 @@ impl SourceAdapter for Codex {
 }
 
 fn handlers(ctx: &InstallContext) -> Result<(Value, Value)> {
-    let start = command_hook(ctx.command(ID, &[])?);
+    let mut start = command_hook(ctx.command(ID, &[])?);
+    if ctx.platform == crate::Platform::Windows {
+        // Codex passes command_windows to PowerShell. A quoted program path
+        // needs the call operator. Keep command for older cmd.exe launchers.
+        let literal = |value: &str| format!("'{}'", value.replace('\'', "''"));
+        let mut command = format!("& {}", literal(&ctx.program()?));
+        for arg in ctx.arguments(ID, &[])? {
+            command.push(' ');
+            if arg.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+                command.push_str(&arg);
+            } else {
+                command.push_str(&literal(&arg));
+            }
+        }
+        start["command_windows"] = json!(command);
+    }
     let mut stop = start.clone();
-    stop["async"] = json!(true);
+    // Older Windows Codex clients skip async hooks entirely. The daemon
+    // acknowledges the event before delivering the notification.
+    if ctx.platform != crate::Platform::Windows {
+        stop["async"] = json!(true);
+    }
     stop["timeout"] = json!(120);
     Ok((start, stop))
 }
@@ -139,8 +214,32 @@ fn edit(adapter: &Codex, ctx: &InstallContext, install: bool) -> Result<HookStat
             return Ok(());
         }
         let hooks = config::object_mut(root, "hooks")?;
-        for (name, handler) in NAMES.into_iter().zip([start, stop]) {
+        for (name, handler) in NAMES
+            .into_iter()
+            .zip([start.clone(), stop, start.clone(), start])
+        {
+            if name == "PreToolUse" {
+                if let Some(blocks) = hooks.get_mut(name).and_then(Value::as_array_mut) {
+                    for block in blocks {
+                        if block["matcher"] == QUESTIONS
+                            && block["hooks"].as_array().is_some_and(|list| {
+                                !list.is_empty() && list.iter().all(|v| owned_command(v, ID, ctx))
+                            })
+                        {
+                            block.as_object_mut().unwrap().remove("matcher");
+                        }
+                    }
+                }
+            }
             apply_event_blocks(hooks, name, handler, |v| owned_command(v, ID, ctx))?;
+            if install && name == "PreToolUse" {
+                let block = hooks
+                    .get_mut(name)
+                    .and_then(Value::as_array_mut)
+                    .and_then(|blocks| blocks.last_mut())
+                    .unwrap();
+                block["matcher"] = json!(QUESTIONS);
+            }
         }
         Ok(())
     })?;
@@ -149,6 +248,11 @@ fn edit(adapter: &Codex, ctx: &InstallContext, install: bool) -> Result<HookStat
 
 pub(crate) fn completion_key(session: &str, turn: &str) -> String {
     format!("codex-complete:{}", key(&[session, turn]))
+}
+
+// Codex Desktop can report source="vscode" just like the editor extension.
+fn desktop_session(meta: &Value) -> bool {
+    str_at(meta, &["originator"]).eq_ignore_ascii_case("Codex Desktop")
 }
 
 fn subagent(value: &Value) -> bool {
@@ -202,6 +306,7 @@ fn completion_text(value: &Value) -> String {
 #[derive(Default)]
 struct Transcript {
     meta_seen: bool,
+    desktop: bool,
     child: bool,
     goal: String,
     started: Option<u64>,
@@ -218,6 +323,7 @@ impl Transcript {
         if record["type"] == "session_meta" && !self.meta_seen {
             self.meta_seen = true;
             self.child = subagent(payload);
+            self.desktop = desktop_session(payload);
             self.cwd = path_at(payload, &["cwd"]);
         }
         let id = turn_id(payload);
@@ -291,6 +397,7 @@ struct Pending {
 #[derive(Default)]
 pub(crate) struct Session {
     first_meta: bool,
+    desktop: bool,
     child: bool,
     fork: Fork,
     fork_parent: Option<String>,
@@ -380,6 +487,7 @@ impl Session {
             .or_else(|| self.fork_parent.clone());
         event.turn_id = optional(&self.turn);
         event.cwd = self.cwd.clone();
+        event.codex_desktop = self.desktop;
         event.user_text = self.user.clone();
         event.output = self.output.clone();
         event.duration_ms = self.started.and_then(|start| now.checked_sub(start));
@@ -412,6 +520,7 @@ impl Session {
             if !self.first_meta {
                 self.first_meta = true;
                 self.child = subagent(payload);
+                self.desktop = desktop_session(payload);
                 self.fork_parent = optional(str_at(payload, &["forked_from_id", "forkedFromId"]));
                 self.parent_agent = optional(str_at(
                     &payload["source"]["subagent"]["thread_spawn"],
