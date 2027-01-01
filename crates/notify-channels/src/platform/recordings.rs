@@ -24,7 +24,7 @@ macro_rules! recording {
     };
 }
 
-// Keep the same eleven recordings in each voice. A missing file fails the build.
+// Keep the same seventeen recordings in each voice. A missing file fails the build.
 macro_rules! voice {
     ($id:literal, $dir:literal) => {
         Voice {
@@ -41,6 +41,12 @@ macro_rules! voice {
                 recording!($dir, "herdr", Complete, "-done"),
                 recording!($dir, "claude", Confirm, "-confirm"),
                 recording!($dir, "codex", Confirm, "-confirm"),
+                recording!($dir, "gemini", Confirm, "-confirm"),
+                recording!($dir, "zcode", Confirm, "-confirm"),
+                recording!($dir, "opencode", Confirm, "-confirm"),
+                recording!($dir, "deepseek", Confirm, "-confirm"),
+                recording!($dir, "grok", Confirm, "-confirm"),
+                recording!($dir, "antigravity", Confirm, "-confirm"),
             ],
         }
     };
@@ -85,14 +91,24 @@ pub(super) fn embedded_wav(name: &str, claude_lead_ms: u32) -> Option<Cow<'stati
         .iter()
         .flat_map(|v| v.clips)
         .find(|c| c.name == name)?;
-    if clip.source != "claude" || !matches!(claude_lead_ms, 260 | 700) {
-        return Some(Cow::Borrowed(clip.wav));
-    }
-    // Mono 24 kHz PCM16, with 500 ms of silence in each Claude master.
+    let (original_ms, target_ms) = match clip.source {
+        "claude" if matches!(claude_lead_ms, 260 | 700) => (500, claude_lead_ms as usize),
+        "codex" => (260, 500),
+        "gemini" | "zcode" | "opencode" | "deepseek" | "grok" | "antigravity"
+            if clip.kind == NotificationKind::Complete =>
+        {
+            (260, 500)
+        }
+        _ => return Some(Cow::Borrowed(clip.wav)),
+    };
+    // Mono 24 kHz PCM16 uses 48 bytes per millisecond.
     // Replace just the padding, leaving the speech and chord byte-identical.
-    let mut wav = clip.wav[..44].to_vec();
-    wav.resize(44 + claude_lead_ms as usize * 48, 0);
-    wav.extend_from_slice(&clip.wav[44 + 500 * 48..]);
+    let audio = &clip.wav[44 + original_ms * 48..];
+    let start = 44 + target_ms * 48;
+    let mut wav = Vec::with_capacity(start + audio.len());
+    wav.extend_from_slice(&clip.wav[..44]);
+    wav.resize(start, 0);
+    wav.extend_from_slice(audio);
     let size = wav.len() as u32;
     wav[4..8].copy_from_slice(&(size - 8).to_le_bytes());
     wav[40..44].copy_from_slice(&(size - 44).to_le_bytes());
@@ -123,18 +139,22 @@ mod tests {
                 assert_eq!(name, clip.name);
                 assert!(names.insert(name));
                 assert_eq!(recorded_voice(voice.id, clip.source, clip.kind, true), None);
-                let wav = embedded_wav(name, 500).unwrap();
-                check_format(&wav);
-                assert_eq!(wav.as_ref(), clip.wav);
+                check_format(clip.wav);
                 let pcm = &clip.wav[44..];
-                let lead = if clip.source == "claude" { 500 } else { 260 };
+                let lead = if clip.source == "claude"
+                    || (clip.kind == Confirm && clip.source != "codex")
+                {
+                    500
+                } else {
+                    260
+                };
                 assert!(pcm[..lead * 48].iter().all(|&byte| byte == 0));
                 let tail = &pcm[pcm.len() - 720 * 48..];
                 assert!(tail.iter().any(|&byte| byte != 0));
                 assert_eq!(*chord.get_or_insert(tail), tail);
             }
         }
-        assert_eq!(names.len(), 66);
+        assert_eq!(names.len(), 102);
         for tone in ["glass", "drop"] {
             check_format(&embedded_wav(tone, 500).unwrap());
         }
@@ -170,7 +190,7 @@ mod tests {
         for (source, kind) in [
             ("claude", Error),
             ("codex", Error),
-            ("gemini", Confirm),
+            ("herdr", Confirm),
             ("other", Complete),
             ("other", Confirm),
         ] {
@@ -179,17 +199,26 @@ mod tests {
     }
 
     #[test]
-    fn claude_buffer_changes_only_leading_silence() {
+    fn playback_changes_only_leading_silence_and_only_claude_uses_the_setting() {
         for clip in VOICES.iter().flat_map(|v| v.clips) {
-            for ms in [260, 700, u32::MAX] {
+            for ms in [260, 500, 700, u32::MAX] {
                 let wav = embedded_wav(clip.name, ms).unwrap();
                 check_format(&wav);
-                if clip.source == "claude" && ms != u32::MAX {
-                    let start = 44 + ms as usize * 48;
-                    assert!(wav[44..start].iter().all(|&b| b == 0));
-                    assert_eq!(&wav[start..], &clip.wav[44 + 500 * 48..]);
-                } else {
-                    assert_eq!(wav.as_ref(), clip.wav);
+                match clip.source {
+                    "claude" if matches!(ms, 260 | 700) => {
+                        let start = 44 + ms as usize * 48;
+                        assert!(wav[44..start].iter().all(|&b| b == 0));
+                        assert_eq!(&wav[start..], &clip.wav[44 + 500 * 48..]);
+                    }
+                    "claude" | "herdr" => assert_eq!(wav.as_ref(), clip.wav),
+                    _ if clip.kind == Confirm && clip.source != "codex" => {
+                        assert_eq!(wav.as_ref(), clip.wav)
+                    }
+                    _ => {
+                        assert!(wav[44..44 + 500 * 48].iter().all(|&b| b == 0));
+                        assert_eq!(wav.len(), clip.wav.len() + 240 * 48);
+                        assert_eq!(&wav[44 + 240 * 48..], &clip.wav[44..]);
+                    }
                 }
             }
         }

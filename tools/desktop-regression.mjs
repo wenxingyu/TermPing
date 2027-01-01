@@ -484,7 +484,10 @@ async function checkChineseVoices(browser, url) {
     const lead = dialog.getByLabel('Claude 开头缓冲');
     const sample = dialog.getByLabel('试听内容');
     assert.equal(await lead.inputValue(), '500');
-    assert.equal(await sample.locator('option').count(), 11);
+    assert.equal(await sample.locator('option').count(), 17);
+    for (const source of ['gemini', 'zcode', 'opencode', 'deepseek', 'grok', 'antigravity']) {
+      assert.equal(await sample.locator(`option[value="${source}-confirm"]`).count(), 1);
+    }
     await dialog.getByRole('radio', { name: /鸡汤妹妹/ }).check();
     await lead.selectOption('700');
     await sample.selectOption('claude-confirm');

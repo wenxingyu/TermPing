@@ -19,10 +19,10 @@ export default function SoundPanel({ config, onUpdate, onFlush }: Props) {
   const lead = sound.claudeLeadMs === 260 || sound.claudeLeadMs === 700 ? sound.claudeLeadMs : 500;
   const [sample, setSample] = useState('claude-done');
   const samples = [
-    ['claude-done', 'Claude'], ['codex-done', 'Codex'],
-    ['claude-confirm', 'Claude'], ['codex-confirm', 'Codex'],
-    ...SOURCES.filter(({ key }) => key !== 'claude' && key !== 'codex')
-      .map(({ key, titleKey }) => [key + '-done', t(titleKey)]),
+    ...SOURCES.flatMap(({ key, titleKey }) => [
+      [key + '-done', t(titleKey)],
+      [key + '-confirm', t(titleKey)],
+    ]),
     ['herdr-done', 'Herdr'],
   ];
   const [busy, setBusy] = useState(false);
