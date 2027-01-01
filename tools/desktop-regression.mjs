@@ -352,6 +352,7 @@ async function checkSidebar(page) {
 async function checkHighDpi(browser, url) {
   for (const scenario of [
     { width: 960, height: 464, dpr: 2, lang: 'zh-CN', theme: 'light' },
+    { width: 960, height: 464, dpr: 2, lang: 'en', theme: 'dark' },
     { width: 440, height: 180, dpr: 4, lang: 'en', theme: 'dark' },
   ]) {
     const { context, page, errors } = await browserState(browser, url, { ...scenario, expanded: true });
@@ -367,6 +368,16 @@ async function checkHighDpi(browser, url) {
         assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), scenario.theme);
         assert(await page.evaluate(() => [...document.querySelectorAll('main, aside, .table-wrap')]
           .every(el => el.scrollWidth <= el.clientWidth + 1)), key + ' overflows at ' + scenario.dpr + 'x');
+        const wrapped = await page.locator([
+          '.brand p', '.preferences div:has(> select) > label',
+          '.summary-settings .grid label', '.about-facts .font-semibold',
+        ].join(', ')).evaluateAll(labels => labels.filter(label => {
+          if (!label.offsetWidth) return false;
+          const range = document.createRange();
+          range.selectNodeContents(label);
+          return new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size > 1;
+        }).map(label => label.innerText));
+        assert.deepEqual(wrapped, [], key + ' has wrapped labels at ' + scenario.width + 'px');
         if (['overview', 'sources', 'notifications'].includes(key)) {
           await page.locator(key === 'overview' ? '.toolbar button' : 'main button.link').first().click();
           const modal = page.locator('dialog[open]');

@@ -139,6 +139,17 @@ select {
   padding: 0 8px 15px;
   gap: 13px;
 }
+.sidebar-shell:not(.folded) .brand:lang(en) {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  row-gap: 2px;
+}
+.sidebar-shell:not(.folded) .brand:lang(en) > div {
+  display: contents;
+}
+.brand:lang(en) p {
+  grid-column: 1 / -1;
+}
 .brand-icon {
   display: grid;
   place-items: center;
@@ -1035,6 +1046,17 @@ dialog .panel-head {
   padding-top: 18px;
   border-top: 1px solid var(--border);
   gap: 16px;
+}
+
+@media (min-width: 621px) {
+  .summary-settings > .grid > .grid {
+    grid-template-columns: 12em minmax(0, 1fr);
+  }
+}
+@media (min-width: 781px) {
+  .about-facts {
+    grid-template-columns: minmax(max-content, 1fr) minmax(0, 1fr) minmax(max-content, 1fr);
+  }
 }
 
 .test-form {

@@ -77,7 +77,7 @@ export default function Sidebar({
   const [closed, setClosed] = useState<string[]>([]);
   return (
     <aside className={`sidebar-shell ${folded ? 'folded' : ''}`}>
-      <div className="brand">
+      <div className="brand" lang={language}>
         <span className="brand-icon">
           <Terminal size={25} strokeWidth={2.8} />
         </span>

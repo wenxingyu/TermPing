@@ -184,7 +184,7 @@ export default function SummaryPanel({ config, onUpdate, onFlush }: Props) {
         {summary.enabled && (
           <div className="mt-3 grid gap-2.5">
             {/* API URL */}
-            <div className="grid grid-cols-[120px_minmax(0,1fr)] gap-2.5 items-center">
+            <div className="grid gap-2.5 items-center">
               <label className="text-sm">{t('summary.apiUrl')}</label>
               <div className="min-w-0">
                 <input
@@ -201,7 +201,7 @@ export default function SummaryPanel({ config, onUpdate, onFlush }: Props) {
             </div>
 
             {/* API Key */}
-            <div className="grid grid-cols-[120px_minmax(0,1fr)] gap-2.5 items-center">
+            <div className="grid gap-2.5 items-center">
               <label className="text-sm">{t('summary.apiKey')}</label>
               <div className="flex items-center gap-2">
                 <input
@@ -230,7 +230,7 @@ export default function SummaryPanel({ config, onUpdate, onFlush }: Props) {
             </div>
 
             {/* Model */}
-            <div className="grid grid-cols-[120px_minmax(0,1fr)] gap-2.5 items-center">
+            <div className="grid gap-2.5 items-center">
               <label className="text-sm">{t('summary.model')}</label>
               <input
                 type="text"
@@ -242,7 +242,7 @@ export default function SummaryPanel({ config, onUpdate, onFlush }: Props) {
             </div>
 
             {/* Timeout */}
-            <div className="grid grid-cols-[120px_minmax(0,1fr)] gap-2.5 items-center">
+            <div className="grid gap-2.5 items-center">
               <div className="inline-flex items-center gap-1.5">
                 <label className="text-sm">{t('summary.timeout')}</label>
                 <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-white/[0.14] text-[rgba(11,16,34,0.9)] text-[11px] font-extrabold cursor-help border border-white/[0.22]" title={t('summary.timeoutHint')}>?</span>
@@ -258,7 +258,7 @@ export default function SummaryPanel({ config, onUpdate, onFlush }: Props) {
             </div>
 
             {/* Test */}
-            <div className="grid grid-cols-[120px_minmax(0,1fr)] gap-2.5 items-center">
+            <div className="grid gap-2.5 items-center">
               <label className="text-sm">{t('summary.test')}</label>
               <div className="min-w-0">
                 <button
@@ -279,7 +279,7 @@ export default function SummaryPanel({ config, onUpdate, onFlush }: Props) {
               </div>
             </div>
 
-            <div className="grid grid-cols-[120px_minmax(0,1fr)] gap-2.5 items-start">
+            <div className="grid gap-2.5 items-start">
               <label className="text-sm pt-1">{t('summary.includeOutputWhenSummary')}</label>
               <div className="min-w-0">
                 <Switch

@@ -31,7 +31,7 @@ export default function AboutProjectPanel({ currentVersion, onUpdates }: Props) 
             </p>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 about-facts">
             <div className="surface-card-soft p-4">
               <div className="text-[11px] uppercase tracking-[0.14em] text-muted">
                 {t('aboutProject.platformLabel')}
