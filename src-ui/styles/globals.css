@@ -1020,7 +1020,11 @@ dialog .panel-head {
 .preferences .text-muted {
   padding-left: 0;
 }
+.preferences div.space-y-2:has(> select) > label {
+  flex: none;
+}
 .preferences div.space-y-2 > select {
+  min-width: 0;
   margin: 0;
 }
 .preferences .surface-card-soft {

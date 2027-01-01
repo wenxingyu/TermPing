@@ -4733,7 +4733,7 @@ dependencies = [
 
 [[package]]
 name = "termping-desktop"
-version = "3.1.23"
+version = "3.1.24"
 dependencies = [
  "ksni",
  "libc",
